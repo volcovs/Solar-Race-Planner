@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bounds, cumulativeKm, distanceKm, pointAtKm, sliceByKm, type LonLat } from "./geo";
+import { bounds, cumulativeKm, distanceKm, nearestKm, pointAtKm, sliceByKm, type LonLat } from "./geo";
 
 // Along the equator one degree of longitude is 2πR/360 ≈ 111.195 km.
 const DEGREE_KM = distanceKm([0, 0], [1, 0]);
@@ -66,4 +66,19 @@ it("bounds are [[west, south], [east, north]]", () => {
     [130, -35],
     [138, -12],
   ]);
+});
+
+describe("nearestKm", () => {
+  const cum = cumulativeKm(LINE);
+
+  it("finds the km of the nearest point on the line, and how far off it the point is", () => {
+    const { km, offKm } = nearestKm(LINE, cum, [1.5, 0.01]);
+    expect(km).toBeCloseTo(1.5 * DEGREE_KM, 6);
+    expect(offKm).toBeCloseTo(0.01 * DEGREE_KM, 3);
+  });
+
+  it("clamps to the ends", () => {
+    expect(nearestKm(LINE, cum, [-1, 0]).km).toBe(0);
+    expect(nearestKm(LINE, cum, [9, 0]).km).toBeCloseTo(3 * DEGREE_KM, 6);
+  });
 });

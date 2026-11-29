@@ -26,7 +26,8 @@ cd frontend && npm ci && cd ..
 Build the data (network required; outputs go to `data/`, which is git-ignored):
 
 ```bash
-python -m solar_race_planner.ingest.route   # race route from OpenStreetMap → data/route/route.parquet
+python -m solar_race_planner.ingest.route      # race route from OpenStreetMap → data/route/route.parquet
+python -m solar_race_planner.ingest.segments   # 100 m segments and control stops → data/route/segments.parquet, control_stops.parquet
 ```
 
 Run (two terminals, with the venv active for the API):
@@ -35,6 +36,10 @@ Run (two terminals, with the venv active for the API):
 uvicorn solar_race_planner.serve.app:app --reload   # API on http://localhost:8000 (docs at /docs)
 cd frontend && npm run dev                          # web app on http://localhost:5173
 ```
+
+**Once the API serves actual data, rebuild the project and run with `VITE_API_MOCK=false`.**
+
+`VITE_REPO_URL` (optional, at build time) points the web app's Contact links at a fork.
 
 Test and lint (run before opening a PR):
 
@@ -50,6 +55,51 @@ Or everything at once (API, web app, PostGIS):
 docker compose up --build
 ```
 
+## On a phone
+
+The web app installs to a phone's home screen and opens full screen like an app; there is
+nothing to download. Open the deployed (HTTPS) address, then:
+
+- Android, Chrome: menu ⋮ → **Add to Home screen** (or **Install app**).
+- iPhone, Safari: **Share → Add to Home Screen**. The app shows this tip on iPhones.
+
+"Use my location" on Re-plan and installing both need HTTPS: they work on the deployed
+address and on `localhost`, not on a laptop's address over local Wi-Fi. The icons are drawn
+from `frontend/public/icons/icon.svg`.
+
+### Offline
+
+Once opened with signal, the app works without it: its service worker
+(`frontend/src/service-worker.js`) keeps the app, the last plan and forecast, and the map tiles
+seen. A banner shows when it's offline and how old the forecast is. It exists only in builds:
+
+```bash
+cd frontend && npm run build && npx vite preview
+```
+
+## Release
+
+Merging to `main` deploys (see `docs/deployment.md`). A release gives that version a
+number and notes on GitHub:
+
+1. In a pull request, set the same new version in `pyproject.toml` and the frontend, then merge it:
+
+   ```bash
+   cd frontend && npm version 0.2.0 --no-git-tag-version   # package.json and its lock file
+   ```
+
+2. Tag the merged commit on `main` and push the tag:
+
+   ```bash
+   git switch main && git pull
+   git tag v0.2.0 && git push origin v0.2.0
+   ```
+
+The Release workflow checks that the tag is on `main` and matches both versions, runs the tests,
+and publishes the release with notes from the pull requests merged since the last one. A tag
+such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
+`pip install -e ".[dev,geo]"` so a local API reports it too.
+
 ## Documents
 
 | File | What |
@@ -61,4 +111,11 @@ docker compose up --build
 | [docs/bwsc-facts.md](docs/bwsc-facts.md) | The competition |
 
 ## Data and licences
-TBD
+
+| Data | Source | Licence |
+|---|---|---|
+| Route and base map | © OpenStreetMap contributors | ODbL |
+| Map tiles | OpenFreeMap, © OpenMapTiles | free, no key |
+| Weather forecasts | Open-Meteo | CC BY 4.0 |
+| Land cover | © ESA WorldCover project / Copernicus Sentinel data | CC BY 4.0 |
+
