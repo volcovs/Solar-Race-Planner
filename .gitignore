@@ -2,7 +2,7 @@
 .env
 *.key
 *service-account*.json
-secrets/
+src/solar_race_planner/ingest/secrets/
 *.json
 
 
