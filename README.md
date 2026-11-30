@@ -31,6 +31,13 @@ python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, 
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 ```
 
+Score the baseline forecasts on the reference race (needs the `model` extra and
+`data/reference/telemetry.parquet`; `--car` is the car that drove it):
+
+```bash
+python -m solar_race_planner.evaluate.baselines --car <car.yaml>   # → data/evaluation/baselines.parquet
+```
+
 Run (two terminals, with the venv active for the API):
 
 ```bash

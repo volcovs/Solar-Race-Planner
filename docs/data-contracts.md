@@ -189,6 +189,33 @@ Multi-point weather forecast sampled along the route from the Open-Meteo Forecas
   default TTL 30 min (`cache_ttl_seconds=1800`). Use `use_cache=False` or delete the folder
   to force a fresh fetch.
 
+## `data/evaluation/baselines.parquet` (v1)
+
+Baseline array-power forecasts for the reference race, written by
+`python -m solar_race_planner.evaluate.baselines` (AI-01) from `data/reference/telemetry.parquet`
+(DAT-08), `data/route/segments.parquet` and, if present, `data/forecasts/historical/*.parquet`
+(WX-05). One row per issue time (every 30 min on the telemetry clock) and lead time (30, 60, 180,
+360 min), kept only where the telemetry has a measurement at the valid time. Each baseline uses only
+what was known at the issue time; the car's position at the valid time comes from the telemetry.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `issue_time_utc` | timestamp (UTC) | | When the forecast is made |
+| `lead_minutes` | int | min | How far ahead |
+| `time_utc` | timestamp (UTC) | | Valid time: `issue_time_utc` + `lead_minutes` |
+| `km` | float64 | km | Where the car was at the valid time |
+| `observed_w` | float64 | W | Measured array power at the valid time |
+| `include` | bool | | Counts in array-power metrics: driving (≥ 5 km/h) and the sun above the horizon |
+| `persistence_w` | float64 | W | Mean measured array power over the hour before the issue time |
+| `clear_sky_w` | float64 | W | pvlib Ineichen clear-sky GHI at the car's position, through the energy model's array power (MOD-02) at 25 °C |
+| `forecast_w` | float64, null | W | Open-Meteo GHI and temperature from the latest run issued by the issue time, at the nearest forecast point, through the same array power; only when historical forecasts exist; null where no run covers the valid time |
+
+The forecast baseline needs a `km` column in the historical forecast files (each point's route km,
+WX-02) to match points to the car. It scores one weather model at a time (`--model` picks one when the
+files hold several); rows repeated across files count once. Array power uses the `--car` profile,
+which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py`) compare models only on rows
+where every model has a value: the command scores persistence and clear sky on every daylight
+driving row, then all three on the rows the forecast covers.
 
 ## API: `POST /scenarios` (draft)
 
