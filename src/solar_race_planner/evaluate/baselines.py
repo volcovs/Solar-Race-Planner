@@ -19,7 +19,7 @@ import pandas as pd
 
 from solar_race_planner.evaluate.metrics import LEAD_TIMES_MIN, score_by_lead
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import array_power_w
+from solar_race_planner.model.model import solar_energy_wh
 
 MIN_SPEED_KMH = 5.0  # below this the car counts as stopped
 
@@ -27,6 +27,11 @@ MIN_SPEED_KMH = 5.0  # below this the car counts as stopped
 def _ns(times) -> np.ndarray:
     """UTC times as int64 nanoseconds, whatever the stored unit."""
     return pd.DatetimeIndex(times).as_unit("ns").asi8
+
+
+def array_power_w(car: CarConfig, ghi_w_m2, temp_c=25.0):
+    """Array power in W from the energy model (MOD-02): its energy over 1 h in Wh is the mean power in W."""
+    return solar_energy_wh(car, ghi_w_m2, 3600.0, temp_c)
 
 
 def persistence(array_w: pd.Series, window: str = "60min") -> pd.Series:

@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from solar_race_planner.evaluate.baselines import (
+    array_power_w,
     baseline_table,
     clear_sky,
     forecast_array_w,
@@ -15,7 +16,6 @@ from solar_race_planner.evaluate.baselines import (
     route_position,
 )
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import array_power_w
 
 CAR_FILE = Path(__file__).parents[2] / "configs" / "car.reference.yaml"
 CAR = CarConfig.from_yaml(CAR_FILE)
