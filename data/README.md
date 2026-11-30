@@ -7,9 +7,10 @@ in the main README; formats are in `docs/data-contracts.md`.
 ```
 data/
   route/route.parquet          race route (DAT-01)
-  route/segments.parquet       the route in 100 m segments (DAT-02)
+  route/segments.parquet       the route in 100 m segments (DAT-02), with speed limits (DAT-06)
   route/control_stops.parquet  control stops on the route (DAT-03)
-  route/raw/overpass.json      cached OpenStreetMap download
+  route/raw/overpass.json      cached OpenStreetMap download (roads)
+  route/raw/places.json        cached OpenStreetMap download (towns along the route)
   forecasts/                   (later tickets)
   plans/                       (later tickets)
 ```
