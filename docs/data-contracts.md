@@ -23,7 +23,7 @@ The race route as one line, built from OpenStreetMap by
 `data/route/raw/overpass.json` caches the Overpass response with its query; delete it
 or pass `--refresh` to download again.
 
-## `data/route/segments.parquet` (v2)
+## `data/route/segments.parquet` (v3)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
 `python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
@@ -40,8 +40,13 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `heading_deg` | float64 | degrees, 0–360 | Compass bearing of travel from the segment's start to its end (0 = north, 90 = east); the direction the car drives, which wind angles (MOD-03) use |
 | `control_stop` | bool | | The segment holds a control stop (DAT-03) |
 | `control_stop_name` | string, null | | That stop's name; null elsewhere |
+| `speed_limit_kmh` | float64 | km/h | Legal limit (DAT-06): the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
+| `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`). `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
+| `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
+| `town_name` | string, null | | That place's name; null elsewhere |
 
-v2 added `control_stop` and `control_stop_name`. The command refuses a route line that doesn't
+v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
+`in_town` and `town_name`. The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
