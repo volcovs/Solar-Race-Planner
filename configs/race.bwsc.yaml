@@ -30,6 +30,20 @@ route:
     - {name: Darwin, lat: -12.44, lon: 130.88, radius_m: 15000}
     - {name: Adelaide, lat: -34.85, lon: 138.60, radius_m: 15000}
 
+# Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
+# OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
+# default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.
+# Sources: docs/bwsc-facts.md [16]–[18]. Signed 130 km/h sections come from OSM tags.
+speed_limits:
+  regions:                 # north to south; each ends at `until_lat` (the NT/SA border is 26° S)
+    - {name: Northern Territory, until_lat: -26.0, open_road_kmh: 110, urban_kmh: 60}
+    - {name: South Australia, open_road_kmh: 100, urban_kmh: 50}
+  town:                    # in a town: limit at or below max_kmh, inside an OSM place's outline (or this
+                           # close to it, for a place drawn only as a point)
+    max_kmh: 80
+    radius_m: {city: 8000, town: 3000, village: 1500}
+  overrides: []            # limits the race rules set; they replace OSM: {km_from, km_to, kmh, note}
+
 # Reference race: the latest edition with data, for back-tests and training (DAT-09, DAT-10).
 # The planner targets the next edition; this one is in the past. Dates: docs/bwsc-facts.md §3.
 reference_race:

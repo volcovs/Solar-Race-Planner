@@ -52,6 +52,13 @@ Team names are left out on purpose. Results give the country only.
   - The 2023 race had "unseasonal headwinds" [13].
 - **Road conditions.**
   - Open-road speed limits in the Northern Territory reach **130 km/h** [12].
+  - **Default limits where no sign says otherwise** (the planner uses them where OpenStreetMap has no `maxspeed`):
+    - Northern Territory: **110 km/h** outside a built-up area, **60 km/h** inside one [16][17].
+    - South Australia: **100 km/h** outside a built-up area, **50 km/h** inside one [18].
+  - Some sections of the Stuart Highway are signed **130 km/h**, others 100–110 [16][19]. No official
+    list of the current 130 km/h sections was found; they change (e.g. the Coomalie Creek section went
+    from 130 to 110 km/h in Feb 2018, the Kulgera section from 130 to 100 km/h in May 2017 [19]), so the
+    planner takes them from OpenStreetMap tags, not from a fixed list.
   - The 42 km straight at ~1,126 km is the longest on the route [12].
   - Road trains use truck bays that are part of a fatigue-management programme; teams are advised not to camp in them [12].
   - Many cattle grids and wandering stock [12].
@@ -219,6 +226,10 @@ Team names omitted per brief. Times are hours of event time.
 13. "Belgians beat wind to claim World Solar Challenge", pv magazine Australia (27 Oct 2023). https://www.pv-magazine-australia.com/?p=8666
 14. "Hong Kong's Sophie Cruises into Victory", BWSC news (29 Aug 2025). https://worldsolarchallenge.org/latest-news/hong-kongs-sophie-cruises-into-victory ; finish close 17:30 also in "Dutch teams dominate world solar challenge…", pv magazine Australia (28 Aug 2025). http://www.pv-magazine-australia.com/2025/08/28/dutch-teams-dominate-world-solar-challenge-claiming-top-two-positions/
 15. "Belgian car wins Darwin to Adelaide solar race", Euronews (17 Oct 2019). https://www.euronews.com/2019/10/17/belgian-car-wins-darwin-to-adelaide-solar-race
+16. "Speed limits", NT Government. https://nt.gov.au/driving/safety/speed-limits
+17. Traffic Regulations 1999 (NT), reg 77 (default in a built-up area) and reg 77A (outside one). https://austlii.edu.au/au/legis/nt/consol_reg/tr1999186/s77.html ; https://austlii.edu.au/au/legis/nt/consol_reg/tr1999186/s77a.html
+18. "Speed limits", The Driver's Handbook, SA Government (mylicence.sa.gov.au). https://mylicence.sa.gov.au/roadrules/the-drivers-handbook/speed-limits
+19. Answer to written question 772 (speed limit changes), NT Legislative Assembly. https://parliament.nt.gov.au/__data/assets/pdf_file/0010/896392/Aqst-772-Higgins-Speed-Limits.pdf
 20. About daily global solar exposure data (IDCJAC0016), BoM. https://www.bom.gov.au/climate/cdo/about/about-IDCJAC0016.shtml
 21. Gridded Daily Solar Exposure Metadata, BoM. https://www.bom.gov.au/climate/austmaps/metadata-daily-solar-exposure.shtml
 22. Register to access one minute solar data, BoM. https://www.bom.gov.au/climate/data/oneminsolar/solar_user_reg.shtml
