@@ -41,7 +41,7 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `control_stop` | bool | | The segment holds a control stop (DAT-03) |
 | `control_stop_name` | string, null | | That stop's name; null elsewhere |
 | `speed_limit_kmh` | float64 | km/h | Legal limit (DAT-06): the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
-| `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`). `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
+| `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
 | `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
 | `town_name` | string, null | | That place's name; null elsewhere |
 

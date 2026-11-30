@@ -96,18 +96,65 @@ def test_osm_limits_are_carried_onto_segments():
 
 
 def test_a_segment_across_two_limits_keeps_the_lower():
-    segments = limits()
+    segments = limits(places=[])  # no town, so the untagged stretch is open road (110)
 
     across = at(segments, 1.95)  # 1.9–2.0 km: 60 until 1.95, untagged (110) after
     assert across.speed_limit_kmh == 60
     assert at(segments, 0.95).speed_limit_kmh == 130  # wholly before the change
 
 
-def test_untagged_roads_get_the_regions_open_road_default():
-    segments = limits()
+def test_untagged_roads_outside_towns_get_the_regions_open_road_default():
+    segments = limits(places=[])
 
     assert at(segments, 2.5).speed_limit_kmh == 110
     assert at(segments, 2.5).speed_limit_source == "default"
+
+
+def test_untagged_roads_in_a_town_get_the_built_up_default():
+    segments = limits()  # Testville's point (km 1.475, radius 3 km) covers the untagged stretch
+
+    assert at(segments, 2.5).speed_limit_kmh == 50
+    assert at(segments, 2.5).speed_limit_source == "default"
+    assert at(segments, 2.5).in_town
+    assert at(segments, 0.5).speed_limit_kmh == 130  # a tag always wins, in town or not
+
+
+# The same road with the untagged last stretch drawn every 50 m, as real OSM roads are.
+FINE_PTS = walk_south((133.0, -20.0), [1000, 950, *[50] * 31])  # to km 3.5
+FINE_LINE = LineString(FINE_PTS)
+FINE_ROADS = {
+    "elements": [way(FINE_PTS[0:2], maxspeed="130"), way(FINE_PTS[1:3], maxspeed="60"), way(FINE_PTS[2:])]
+}
+
+
+def fine_limits(places) -> pd.DataFrame:
+    return limits(roads=FINE_ROADS, places=places, line=FINE_LINE)
+
+
+def test_untagged_roads_inside_a_town_outline_get_the_built_up_default():
+    segments = fine_limits([outline_way(2.2, 2.8)])
+
+    assert at(segments, 2.5).speed_limit_kmh == 50
+    assert at(segments, 2.5).town_name == "Polytown"
+    assert at(segments, 2.9).speed_limit_kmh == 110  # past the outline: open road
+
+
+def test_an_untagged_road_beyond_a_towns_radius_is_open_road():
+    village = {
+        "type": "node",
+        "lon": TOWN_AT[0],
+        "lat": TOWN_AT[1],
+        "tags": {"place": "village", "name": "V"},
+    }
+
+    segments = fine_limits([village])  # km 1.475, and a village counts within 1.5 km: to km ~2.97
+
+    assert at(segments, 2.85).speed_limit_kmh == 50
+    assert at(segments, 2.85).town_name == "V"
+    assert at(segments, 2.95).speed_limit_kmh == 50  # 2.9–3.0 reaches into the village; lowest wins
+    assert at(segments, 3.05).speed_limit_kmh == 110  # beyond the radius: open road
+    assert at(segments, 3.4).speed_limit_kmh == 110
+    assert not at(segments, 3.4).in_town
 
 
 def test_untagged_residential_streets_get_the_urban_default():

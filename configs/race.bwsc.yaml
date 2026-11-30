@@ -32,7 +32,7 @@ route:
 
 # Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
 # OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
-# default outside (open_road_kmh) and inside (urban_kmh, for residential streets) a built-up area.
+# default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.
 # Sources: docs/bwsc-facts.md [16]–[18]. Signed 130 km/h sections come from OSM tags.
 speed_limits:
   regions:                 # north to south; each ends at `until_lat` (the NT/SA border is 26° S)

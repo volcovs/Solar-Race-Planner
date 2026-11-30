@@ -2,12 +2,16 @@
 
 1. Every step of the route line is a step of an OpenStreetMap way, so its `maxspeed` tag is
    looked up by the step's two end points (in the direction of travel, so `maxspeed:forward` and
-   `:backward` apply). Steps without a usable tag get the region's default from the race config.
+   `:backward` apply). Steps without a usable tag get the region's default from the race config:
+   its built-up default inside a town (an OSM place, as in 4) or on a residential street, its
+   open-road default elsewhere. That is the legal rule, and it catches the short untagged streets
+   from the highway to a control stop.
 2. A segment keeps the lowest limit of the steps it covers: the plan must never exceed a limit,
    even for a few metres.
 3. Overrides from the race config (limits the race rules set) replace the result on their km.
-4. A segment is in a town when its limit is low and it is inside an OSM place's outline (city, town,
-   village), or, for a place drawn only as a point, within a radius of that point.
+4. A place is an OSM city, town or village: inside its outline or, for a place drawn only as a
+   point, within a radius of that point. A segment is in a town when it is in a place and its limit
+   is low.
 
 The car's own top speed is applied in the model, not here.
 """
@@ -17,6 +21,7 @@ import re
 
 import numpy as np
 import pandas as pd
+from pyproj import Transformer
 from shapely import STRtree, contains_xy, make_valid, points, prepare
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.base import BaseGeometry
@@ -27,10 +32,8 @@ from solar_race_planner.ingest.line import walk
 KMH_PER_MPH = 1.609344
 COORD_DECIMALS = 7  # ~1 cm: route vertices are OSM node coordinates, so they match exactly
 TOUCH_M = 0.001  # a segment that only touches a step at its end does not take that step's limit
-# Streets inside built-up areas: without a tag they take the region's built-up default, not the open-road one
+# Streets that are always in a built-up area: without a tag they take the built-up default
 URBAN_HIGHWAYS = {"residential", "living_street"}
-M_PER_DEG_LAT = 110_574.0
-M_PER_DEG_LON_EQUATOR = 111_320.0
 
 Step = tuple[tuple[float, float], tuple[float, float]]
 
@@ -80,10 +83,17 @@ def region_at(lat: float, regions: list[dict]) -> dict:
     return regions[-1]
 
 
-def step_limits(line: LineString, response: dict, regions: list[dict]) -> tuple[np.ndarray, np.ndarray]:
-    """km/h and source (`osm` or `default`) of each step of the line; NaN for zero-length steps."""
+def step_limits(
+    line: LineString, response: dict, regions: list[dict], built_up: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """km/h and source (`osm` or `default`) of each step of the line; NaN for zero-length steps.
+
+    `built_up` marks the steps inside a town; untagged, they take the built-up default.
+    """
     tags_by_step = step_tags(response)
     coords = [_key(x, y) for x, y in np.asarray(line.coords)[:, :2]]
+    if built_up is None:
+        built_up = np.zeros(len(coords) - 1, dtype=bool)
     kmh = np.full(len(coords) - 1, math.nan)
     source = np.full(len(coords) - 1, "default", dtype=object)
     for i, (a, b) in enumerate(zip(coords[:-1], coords[1:], strict=True)):
@@ -95,7 +105,8 @@ def step_limits(line: LineString, response: dict, regions: list[dict]) -> tuple[
         if parsed is not None:
             kmh[i], source[i] = parsed, "osm"
         else:
-            kmh[i] = region["urban_kmh"] if highway in URBAN_HIGHWAYS else region["open_road_kmh"]
+            urban = built_up[i] or highway in URBAN_HIGHWAYS
+            kmh[i] = region["urban_kmh"] if urban else region["open_road_kmh"]
     return kmh, source
 
 
@@ -152,56 +163,59 @@ def place_points(elements: list[dict], kinds) -> list[dict]:
     return [e for e in elements if e.get("type") == "node" and e.get("tags", {}).get("place") in kinds]
 
 
-def flag_towns(segments: pd.DataFrame, places: list[dict], town: dict) -> pd.DataFrame:
-    """`in_town` and `town_name`, for segments at or below the town speed (`town.max_kmh`).
+def place_names(lon, lat, places: list[dict], kinds) -> np.ndarray:
+    """The OSM place each point is in, or None: the outline it lies inside, else the nearest place
+    drawn only as a point within its type's radius (`kinds`, metres by place type).
 
-    A place's outline decides for the segments inside it. A place drawn only as a point counts
-    within its type's radius (`town.radius_m`), on segments no outline covers; a point inside an
-    outline is that same place (or part of it) and is skipped.
+    A point place inside an outline is that same place (or part of it) and is skipped.
     """
-    kinds = town["radius_m"]
-    names = pd.Series(pd.NA, index=segments.index, dtype="string")
-    out = segments.assign(in_town=False, town_name=names)
-    slow = (segments.speed_limit_kmh <= town["max_kmh"]).to_numpy()
-    lon, lat = segments.lon.to_numpy(), segments.lat.to_numpy()
-
+    lon, lat = np.asarray(lon, dtype=float), np.asarray(lat, dtype=float)
+    names = np.full(len(lon), None, dtype=object)
     outlines = place_outlines(places, kinds)
-    covered = np.zeros(len(segments), dtype=bool)
+    covered = np.zeros(len(lon), dtype=bool)
     for name, area in outlines:
         prepare(area)
         inside = contains_xy(area, lon, lat) & ~covered  # where outlines overlap, the first one wins
         covered |= inside
-        hit = out.index[inside & slow]
-        out.loc[hit, "in_town"] = True
-        out.loc[hit, "town_name"] = name
+        names[inside] = name
 
     def in_an_outline(p: dict) -> bool:
         return any(contains_xy(area, p["lon"], p["lat"]) for _, area in outlines)
 
     nodes = [p for p in place_points(places, kinds) if not in_an_outline(p)]
-    if not nodes:
-        return out
+    if not nodes or not len(lon):
+        return names
 
-    # Equirectangular metres around the route's mean latitude: exact enough at a few km.
-    cos_lat = math.cos(math.radians(segments.lat.mean()))
+    # Metres on an azimuthal equidistant projection centred on the points: a few % off at most
+    # over a 3,000 km route, enough for radii of a few km.
+    to_metres = Transformer.from_crs(
+        "EPSG:4326", f"+proj=aeqd +lat_0={lat.mean()} +lon_0={lon.mean()} +datum=WGS84", always_xy=True
+    )
 
-    def metres(lon, lat):
-        return points(np.asarray(lon) * M_PER_DEG_LON_EQUATOR * cos_lat, np.asarray(lat) * M_PER_DEG_LAT)
+    def metres(x, y):
+        return points(*to_metres.transform(np.asarray(x, dtype=float), np.asarray(y, dtype=float)))
 
-    seg_points = metres(lon, lat)
-    tree = STRtree(seg_points)
-    best_m = np.full(len(segments), np.inf)
-    eligible = slow & ~covered
+    xy = metres(lon, lat)
+    tree = STRtree(xy)
+    best_m = np.full(len(lon), np.inf)
     for place, point in zip(nodes, metres([p["lon"] for p in nodes], [p["lat"] for p in nodes]), strict=True):
         near = tree.query(point, predicate="dwithin", distance=kinds[place["tags"]["place"]])
-        near = near[eligible[near]]
-        distance = np.array([point.distance(seg_points[i]) for i in near])
+        near = near[~covered[near]]
+        distance = np.array([point.distance(xy[i]) for i in near])
         closer = distance < best_m[near]
         best_m[near[closer]] = distance[closer]
-        hit = out.index[near[closer]]
-        out.loc[hit, "in_town"] = True
-        out.loc[hit, "town_name"] = place["tags"].get("name")
-    return out
+        names[near[closer]] = place["tags"].get("name")
+    return names
+
+
+def flag_towns(segments: pd.DataFrame, places: list[dict], town: dict) -> pd.DataFrame:
+    """`in_town` and `town_name`: segments in an OSM place (`place_names`) at or below the town
+    speed (`town.max_kmh`)."""
+    names = place_names(segments.lon, segments.lat, places, town["radius_m"])
+    slow = (segments.speed_limit_kmh <= town["max_kmh"]).to_numpy()
+    in_town = pd.notna(names) & slow
+    town_name = pd.Series(np.where(in_town, names, None), index=segments.index, dtype="string")
+    return segments.assign(in_town=in_town, town_name=town_name)
 
 
 def places_query(line: LineString, pad_deg: float = 0.1) -> str:
@@ -224,7 +238,10 @@ def add_speed_limits(
     `roads` is the Overpass response the route was built from; `config` the race config's
     `speed_limits` block.
     """
-    kmh, source = step_limits(line, roads, config["regions"])
+    coords = np.asarray(line.coords)[:, :2]
+    mid_lon, mid_lat = (coords[:-1] + coords[1:]).T / 2
+    built_up = pd.notna(place_names(mid_lon, mid_lat, places, config["town"]["radius_m"]))
+    kmh, source = step_limits(line, roads, config["regions"], built_up)
     limited = apply_overrides(segment_limits(segments, line, kmh, source), config.get("overrides") or [])
     return flag_towns(limited, places, config["town"])
 
