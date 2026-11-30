@@ -63,6 +63,34 @@ the race config (`configs/race.*.yaml`), not here.
 | `km_source` | string | | `snapped`: the config gives coordinates, snapped to the nearest point on the route (of two near-equal passes, the one nearer the official km). `interpolated`: no coordinates (a stop on the highway), so the official km corrected by the stops around it |
 | `segment_id` | int32 | | The segment it is on |
 
+## `data/route/forecast_points.parquet` (v1)
+
+Where the weather is sampled along the route, built from `route.parquet`, `segments.parquet` and
+`control_stops.parquet` by `python -m solar_race_planner.ingest.forecast_points` (SCRUM-29). GeoParquet,
+EPSG:4326, one row per point in route order (~230 rows). Feed the forecast client with
+`RoutePoint(point_id, lat, lon)`; `forecast.parquet` rows join on `point_id`.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `point_id` | string | | `km_` + route km to 0.1 km, zero-padded (`km_0015.3`); sorts in route order. Derived from `km`, so it can shift if the route is rebuilt |
+| `km` | float64 | km | Where the point is on our route |
+| `kind` | string | | `start`, `finish`, `control_stop`, `hazard`, `town` or `regular` |
+| `name` | string, null | | The place's name; null for `regular` |
+| `official_km` | float64, null | km | Race-notes km (start, finish, control stops, hazards); null otherwise |
+| `lat` | float64 | degrees, EPSG:4326 | The point on the route |
+| `lon` | float64 | degrees, EPSG:4326 | |
+| `first_segment_id` | int32 | | First segment the point serves |
+| `last_segment_id` | int32 | | Last one; segments `first..last` are consecutive |
+| `n_segments` | int32 | | How many it serves |
+| `geometry` | Point | | (lon, lat) |
+
+**Notes:**
+- Start, finish and control stops are always points. No gap between points exceeds `spacing_km`
+  (config, 10-20, default 15); regular points split a longer gap evenly.
+- Hazards (wind spots) and towns are added from the config unless within `min_gap_km` of a start,
+  finish, control stop or (for towns) hazard; the command lists those it skips.
+- Each segment is served by the point nearest its midpoint, so every segment belongs to exactly one point.
+
 
 ## API: `GET /plan` and `GET /forecast` (draft)
 
@@ -141,6 +169,8 @@ Multi-point weather forecast sampled along the route from the Open-Meteo Forecas
 - **Caching:** raw JSON per batch is cached under `data/forecasts/raw/` (key: request URL hash),
   default TTL 30 min (`cache_ttl_seconds=1800`). Use `use_cache=False` or delete the folder
   to force a fresh fetch.
+- **Model forecasts, not observations:** all values are numerical weather prediction output, not measurements.
+- **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
 
 
 ## API: `POST /scenarios` (draft)
