@@ -217,6 +217,53 @@ which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py
 where every model has a value: the command scores persistence and clear sky on every daylight
 driving row, then all three on the rows the forecast covers.
 
+## `data/forecasts/stations/previous_runs.parquet` (v1)
+
+Past forecasts at the BoM stations over the reference window, from the Open-Meteo Previous Runs API,
+built by `python -m solar_race_planner.ingest.previous_runs` (AI-02). One row per
+`(station_id, time_utc, model, lead_days)`; hours a run did not cover are left out. The raw response
+is cached in `data/forecasts/stations/raw/` (pass `--refresh` to download again).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | As in `stations.parquet` |
+| `time_utc` | timestamp (UTC) | | End of the hour |
+| `step_minutes` | int | min | `60` |
+| `model` | string | | Open-Meteo model: `ecmwf_ifs025`, `gfs_seamless` or `icon_seamless` (ACCESS-G keeps no previous runs) |
+| `lead_days` | int8 | days | The value from the run made this many days earlier (`previous_dayN`), 1–3 |
+| `shortwave_radiation` | float | W/m² | GHI, mean over the preceding hour |
+| `cloud_cover` | float | % | Total cloud cover |
+
+## `data/models/ghi_bias.txt` and `.json` (v1)
+
+The daily GHI bias correction (AI-02), built by `python -m solar_race_planner.correct.ghi_bias`. The
+`.txt` is a LightGBM model (load with `lightgbm.Booster(model_file=...)`) that predicts
+`correction_mj_m2` = BoM station total − forecast total for a local day, in MJ/m². The `.json` records
+its `features` in order, the weather `models` in category order, `params`, the `locked_days` and
+`buffer_days` it never saw, its `train_days` and `rows`, its `inputs`, `built_at` (UTC) and
+`git_sha` (`-dirty` when run with uncommitted changes).
+
+## `data/evaluation/ghi_bias.parquet` (v1)
+
+Written with the model: one row per training `(station_id, date, model, lead_days)`, plus the locked
+days only when run with `--open-locked`.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id`, `model`, `lead_days` | | | As above |
+| `date` | timestamp | local day | The day of the station total (race timezone, `reference_race.timezone`; a day when the clocks change has 23 or 25 hours) |
+| `forecast_mj_m2` | float64 | MJ/m² | Forecast GHI summed over the local day (whole days only) |
+| `cloud_cover_pct` | float64 | % | Mean forecast cloud cover while the forecast sun is up |
+| `clear_sky_mj_m2` | float64 | MJ/m² | pvlib Ineichen clear-sky total at the station (AI-01 clear-sky baseline) |
+| `noon_elevation_deg` | float64 | degrees | Highest sun elevation that day |
+| `measured_mj_m2` | float64 | MJ/m² | BoM station total |
+| `persistence_mj_m2` | float64, null | MJ/m² | The station's total `lead_days` + 1 days earlier, the last full day before the run (AI-01 persistence baseline) |
+| `correction_mj_m2` | float64 | MJ/m² | `measured_mj_m2` − `forecast_mj_m2`, the target |
+| `split` | string | | `train` or `locked` |
+| `corrected_mj_m2` | float64 | MJ/m² | Forecast plus the predicted correction: out-of-fold (5 contiguous blocks of days, each predicted by a model that saw neither it nor the day either side) for `train`, the final model for `locked` |
+
+`data/evaluation/ghi_bias_importance.csv` lists each feature's `gain` and `splits` in the final model.
+
 ## API: `POST /scenarios` (draft)
 
 The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers

@@ -51,6 +51,9 @@ reference_race:
   first_day: 2025-08-24    # start in Darwin
   last_day: 2025-08-29     # finish closes 17:30
   window_days: 28          # days kept before and after the race, for training
+  # Locked for the final test (QA-07): never trained or tuned on; see docs/test-plan.md.
+  locked_days: [2025-08-28, 2025-08-29]
+  timezone: Australia/Darwin   # BoM's local day for the station totals (SA also +9:30 until October)
 
 # BoM stations with daily solar exposure along the route (ticket DAT-10):
 # solar_race_planner.ingest.stations
