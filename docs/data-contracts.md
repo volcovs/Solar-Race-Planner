@@ -264,6 +264,34 @@ days only when run with `--open-locked`.
 
 `data/evaluation/ghi_bias_importance.csv` lists each feature's `gain` and `splits` in the final model.
 
+## `data/models/nowcast.json` (v1)
+
+The live nowcast blend (AI-03), tuned by `python -m solar_race_planner.correct.nowcast`. For a lead
+time L up to `horizon_minutes`, the forecast irradiance (or array power) becomes
+`forecast × (1 − w) + clearness × clear sky × w` with `w = exp(−L / tau_minutes)`; beyond it, the
+forecast alone. Clearness is the car's measured ÷ modelled clear-sky array power, a rolling median
+over `window`, counted only while driving with the sun at or above `min_elevation_deg`, clipped to
+`[0, max_clearness]`; where it is unknown, the forecast is kept.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `tau_minutes` | number, null | The decay constant chosen; null means hold the clearness for the whole horizon |
+| `horizon_minutes`, `window`, `min_elevation_deg`, `max_clearness` | | As above (120, `15min`, 10, 1.2) |
+| `rmse_by_tau` | `{tau: W}` | Array-power RMSE of each τ tried, on the exploring days |
+| `exploring_days`, `locked_days` | string[] | Local race days tuned on, and the days never used (docs/test-plan.md) |
+| `inputs`, `built_at`, `git_sha` | | What produced it |
+
+## `data/evaluation/nowcast.parquet` (v1)
+
+The `data/evaluation/baselines.parquet` columns for daylight driving rows, issued every 15 min at
+leads of 15, 30, 60, 90 and 120 min, plus:
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `clearness` | float64, null | | Clearness known at the issue time |
+| `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
+| `nowcast_w` | float64 | W | The blend with the chosen τ |
+
 ## API: `POST /scenarios` (draft)
 
 The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers

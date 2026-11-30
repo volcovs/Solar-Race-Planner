@@ -11,5 +11,6 @@ weather lasts several days.
 | Model | Trained and tuned on | Locked days scored with |
 |---|---|---|
 | Daily GHI bias correction (AI-02) | the reference window (±28 days) minus the locked days and one day either side; cross-validated over 5 contiguous blocks of days, with the day either side of each held-out block left out too | `python -m solar_race_planner.correct.ghi_bias --open-locked` |
+| Live nowcast blend (AI-03) | its decay constant, on the exploring days: race days neither locked nor next to a locked day | `python -m solar_race_planner.correct.nowcast --car <car.yaml> --open-locked` |
 
 If a model does not beat the raw forecast on the locked days, it is dropped.

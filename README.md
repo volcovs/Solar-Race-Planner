@@ -45,6 +45,12 @@ python -m solar_race_planner.ingest.previous_runs   # past forecasts at the stat
 python -m solar_race_planner.correct.ghi_bias       # → data/models/ghi_bias.*, data/evaluation/ghi_bias*
 ```
 
+Tune the live nowcast blend on the reference race (needs the telemetry and the historical forecasts):
+
+```bash
+python -m solar_race_planner.correct.nowcast --car <car.yaml>   # → data/models/nowcast.json, data/evaluation/nowcast.parquet
+```
+
 Run (two terminals, with the venv active for the API):
 
 ```bash
