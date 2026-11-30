@@ -29,3 +29,21 @@ route:
   urban_areas:             # main roads inside these circles (city streets between highway and start/finish)
     - {name: Darwin, lat: -12.44, lon: 130.88, radius_m: 15000}
     - {name: Adelaide, lat: -34.85, lon: 138.60, radius_m: 15000}
+
+# Reference race: the latest edition with data, for back-tests and training (DAT-09, DAT-10).
+# The planner targets the next edition; this one is in the past. Dates: docs/bwsc-facts.md §3.
+reference_race:
+  name: BWSC 2025
+  first_day: 2025-08-24    # start in Darwin
+  last_day: 2025-08-29     # finish closes 17:30
+  window_days: 28          # days kept before and after the race, for training
+
+# BoM stations with daily solar exposure along the route (ticket DAT-10):
+# solar_race_planner.ingest.stations
+stations:
+  spacing_km: 300          # without `ids`: suggest one station per this much route, nearest the road
+  max_off_route_km: 25
+  # The stations used (their daily files are downloaded by hand). Delete the list to get a new
+  # suggestion. Emerald Springs, Katherine, Maryville, Tennant Creek, Tea Tree Well, Erldunda,
+  # Marla, Coober Pedy, Hesso, Redhill, Adelaide (St Peters).
+  ids: [14205, 14971, 15136, 15087, 15520, 15637, 16085, 16007, 16015, 21113, 23022]

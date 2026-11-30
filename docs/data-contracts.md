@@ -64,6 +64,48 @@ the race config (`configs/race.*.yaml`), not here.
 | `segment_id` | int32 | | The segment it is on |
 
 
+## `data/stations/stations.parquet` (v1)
+
+Bureau of Meteorology (BoM) stations with daily global solar exposure along the route, built by
+`python -m solar_race_planner.ingest.stations` (DAT-10). One row per station, in route order: the
+stations pinned in the race config (`stations.ids`), each within `stations.max_off_route_km` of the
+route. Without `ids`, the command suggests at most one per `stations.spacing_km` of route, the one
+nearest the road, whose record covers the reference race window (`reference_race`).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | BoM station number (Climate Data Online pads it to 6 digits) |
+| `name` | string | | As in BoM's station list |
+| `lat`, `lon` | float64 | degrees, EPSG:4326 | The station |
+| `route_km` | float64 | km | Route km of the nearest point on the route (to ~50 m) |
+| `off_route_km` | float64 | km | Geodesic distance from that point |
+
+## `data/stations/solar.parquet` (v1)
+
+Daily global solar exposure at those stations for the reference race window, read from the
+Climate Data Online files (product IDCJAC0016) saved by hand in `data/stations/raw/`, as .zip files
+or unpacked folders (BoM blocks
+automated downloads; the command lists the stations still missing). One row per
+`(station_id, date)` with a value; days without one are left out.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | As in `stations.parquet` |
+| `date` | date | local day | The day the total covers, midnight to midnight local time (not UTC) |
+| `exposure_mj_m2` | float64 | MJ/m² | Total global solar exposure on a horizontal surface that day |
+| `source` | string | | `bom_satellite_daily` |
+
+**Notes:**
+- **Satellite, not a ground instrument:** BoM derives this value from satellite images; the
+  station only gives the place. It is an independent check on the forecast, not a measurement
+  at the site.
+- **Daily totals only:** MJ/m² per day is not irradiance (W/m²). Compare it with the forecast's
+  irradiance summed over the same local day (1 MJ/m² = 1e6 J/m²; W/m² × seconds = J/m²), never
+  hour by hour.
+- **Terms:** acknowledge "© Commonwealth of Australia, Bureau of Meteorology". BoM's terms forbid
+  reproducing, modifying or supplying the data without written permission, so the files stay in
+  `data/` (git-ignored); see `docs/bwsc-facts.md`.
+
 ## API: `GET /plan` and `GET /forecast` (draft)
 
 What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
