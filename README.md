@@ -1,87 +1,62 @@
 # Solar Race Planner
 
-We're building a **race strategy app for solar cars**. It tells the team **how
-fast to drive, kilometre by kilometre**, so the car crosses Australia as quickly
-as possible **without running out of battery**, using only **free weather
-forecasts and open satellite/map data**. When the weather changes during the
-race, it **re-plans in seconds**.
-
-The showcase is the **Bridgestone World Solar Challenge (BWSC)**: about 3,000 km
-from Darwin to Adelaide through the outback, run since 1987. 
+A race strategy app for solar cars. It says **how fast to drive, kilometre by kilometre**, to
+finish as fast as possible **without running out of battery**, using only free weather forecasts
+and open map and satellite data, and **re-plans in seconds** when the weather changes.
+The showcase is the Bridgestone World Solar Challenge: about 3,000 km from Darwin to Adelaide.
 
 ## Run it
 
-You need Python 3.12, Node 22 and, for the full stack, Docker.
-
-Install, once:
+Needs Python 3.12, Node 22 and, for the full stack, Docker.
 
 ```bash
 cp .env.example .env
-python3.12 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev,geo]"           # geo: the data pipeline (route, rasters)
+python3.12 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev,geo,model]"                       # geo: data pipeline; model: pvlib, ML
 cd frontend && npm ci && cd ..
 ```
-
-Build the data (network required; outputs go to `data/`, which is git-ignored):
-
-```bash
-python -m solar_race_planner.ingest.route      # race route from OpenStreetMap → data/route/route.parquet
-python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, speed limits, towns → data/route/segments.parquet, control_stops.parquet
-python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
-```
-
-Score the baseline forecasts on the reference race (needs `pip install -e ".[model]"` for pvlib,
-`data/reference/telemetry.parquet` and the segments; uses `data/forecasts/historical/` if present).
-`--car` must describe the car that produced the telemetry: the placeholder reference car would
-show up as a constant error (see the `bias` column).
-
-```bash
-python -m solar_race_planner.evaluate.baselines --car configs/car.<reference-race-car>.yaml   # → data/evaluation/baselines.parquet, prints MAE/RMSE/bias/skill by lead time
-```
-
-Run (two terminals, with the venv active for the API):
 
 ```bash
 uvicorn solar_race_planner.serve.app:app --reload   # API on http://localhost:8000 (docs at /docs)
 cd frontend && npm run dev                          # web app on http://localhost:5173
+docker compose up --build                           # or everything: API, web app, PostGIS
 ```
 
-**Once the API serves actual data, rebuild the project and run with `VITE_API_MOCK=false`.**
+The web app uses mock data until the API serves real data; then build it with
+`VITE_API_MOCK=false`. `VITE_REPO_URL` (optional, at build time) points its Contact links at a fork.
 
-`VITE_REPO_URL` (optional, at build time) points the web app's Contact links at a fork.
+## Data
 
-Test and lint (run before opening a PR):
+Needs the network; everything goes to `data/` (git-ignored). File formats are in
+[docs/data-contracts.md](docs/data-contracts.md).
 
 ```bash
-ruff check . && ruff format --check .   # lint; `ruff format .` fixes formatting
-pytest                                  # Python tests (offline)
-cd frontend && npm test                 # frontend tests
+python -m solar_race_planner.ingest.route      # race route from OpenStreetMap
+python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, speed limits, towns
+python -m solar_race_planner.ingest.stations   # BoM solar stations (daily files downloaded by hand)
+python -m solar_race_planner.evaluate.baselines --car <car.yaml>   # baseline forecasts scored on the reference race
 ```
 
-Or everything at once (API, web app, PostGIS):
+The baselines need `data/reference/telemetry.parquet`, and `--car` must be the car that drove it.
+
+## Test
+
+Run before opening a PR:
 
 ```bash
-docker compose up --build
+ruff check . && ruff format --check .   # `ruff format .` fixes formatting
+pytest                                  # offline
+cd frontend && npm test
 ```
 
-## On a phone
+## Phone and offline
 
-The web app installs to a phone's home screen and opens full screen like an app; there is
-nothing to download. Open the deployed (HTTPS) address, then:
+Open the deployed HTTPS address and add it to the home screen (Android, Chrome: ⋮ → **Add to Home
+screen**; iPhone, Safari: **Share → Add to Home Screen**). Installing and "Use my location" need
+HTTPS or `localhost`.
 
-- Android, Chrome: menu ⋮ → **Add to Home screen** (or **Install app**).
-- iPhone, Safari: **Share → Add to Home Screen**. The app shows this tip on iPhones.
-
-"Use my location" on Re-plan and installing both need HTTPS: they work on the deployed
-address and on `localhost`, not on a laptop's address over local Wi-Fi. The icons are drawn
-from `frontend/public/icons/icon.svg`.
-
-### Offline
-
-Once opened with signal, the app works without it: its service worker
-(`frontend/src/service-worker.js`) keeps the app, the last plan and forecast, and the map tiles
-seen. A banner shows when it's offline and how old the forecast is. It exists only in builds:
+Once opened online, the app works offline: its service worker keeps the app, the last plan and
+forecast, and the map tiles seen. It exists only in builds:
 
 ```bash
 cd frontend && npm run build && npx vite preview
@@ -89,26 +64,19 @@ cd frontend && npm run build && npx vite preview
 
 ## Release
 
-Merging to `main` deploys (see `docs/deployment.md`). A release gives that version a
-number and notes on GitHub:
+Merging to `main` deploys ([docs/deployment.md](docs/deployment.md)). To release a version:
 
-1. In a pull request, set the same new version in `pyproject.toml` and the frontend, then merge it:
-
-   ```bash
-   cd frontend && npm version 0.2.0 --no-git-tag-version   # package.json and its lock file
-   ```
-
-2. Tag the merged commit on `main` and push the tag:
+1. In a PR, set the same version in `pyproject.toml` and the frontend
+   (`cd frontend && npm version 0.2.0 --no-git-tag-version`), then merge.
+2. Tag `main` and push the tag:
 
    ```bash
    git switch main && git pull
    git tag v0.2.0 && git push origin v0.2.0
    ```
 
-The Release workflow checks that the tag is on `main` and matches both versions, runs the tests,
-and publishes the release with notes from the pull requests merged since the last one. A tag
-such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
-`pip install -e ".[dev,geo]"` so a local API reports it too.
+The Release workflow checks the tag against both versions, runs the tests and publishes notes
+from the merged PRs. A tag like `v0.2.0-rc.1` makes a pre-release.
 
 ## Documents
 
@@ -128,4 +96,3 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 | Map tiles | OpenFreeMap, © OpenMapTiles | free, no key |
 | Weather forecasts | Open-Meteo | CC BY 4.0 |
 | Land cover | © ESA WorldCover project / Copernicus Sentinel data | CC BY 4.0 |
-

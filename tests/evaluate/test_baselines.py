@@ -10,13 +10,15 @@ from solar_race_planner.evaluate.baselines import (
     baseline_table,
     clear_sky,
     forecast_array_w,
+    main,
     persistence,
     route_position,
 )
 from solar_race_planner.model.car import CarConfig
 from solar_race_planner.model.model import array_power_w
 
-CAR = CarConfig.from_yaml(Path(__file__).parents[2] / "configs" / "car.reference.yaml")
+CAR_FILE = Path(__file__).parents[2] / "configs" / "car.reference.yaml"
+CAR = CarConfig.from_yaml(CAR_FILE)
 
 # A straight 200 km stretch heading south in central Australia, as two segments.
 SEGMENTS = pd.DataFrame(
@@ -147,3 +149,34 @@ def test_forecast_is_missing_before_any_run_and_outside_the_run():
     power = forecast_array_w(forecast(), CAR, issued, valid, km=[0.0, 0.0])
 
     assert np.isnan(power).all()
+
+
+def command_args(tmp_path, forecast_rows: pd.DataFrame) -> list[str]:
+    (tmp_path / "fc").mkdir()
+    forecast_rows.to_parquet(tmp_path / "fc" / "run.parquet")
+    telemetry().to_parquet(tmp_path / "telemetry.parquet")
+    SEGMENTS.to_parquet(tmp_path / "segments.parquet")
+    files = {"telemetry": "telemetry.parquet", "segments": "segments.parquet", "forecasts": "fc"}
+    args = [x for name, file in files.items() for x in (f"--{name}", str(tmp_path / file))]
+    return [*args, "--car", str(CAR_FILE), "--out", str(tmp_path / "out.parquet")]
+
+
+def test_command_scores_baselines_on_all_rows_and_the_forecast_on_its_rows(tmp_path, capsys):
+    pytest.importorskip("pvlib")
+
+    main(command_args(tmp_path, forecast()))
+
+    out = capsys.readouterr().out
+    assert "on all daylight driving rows" in out
+    assert "on rows the forecast covers" in out
+    driving = int(pd.read_parquet(tmp_path / "out.parquet").include.sum())
+    assert f"of {driving} daylight driving rows" in out
+
+
+def test_command_explains_a_forecast_issued_after_the_race(tmp_path, capsys):
+    pytest.importorskip("pvlib")
+    late = forecast().assign(issue_time_utc=ts("2026-01-01 00:00"))
+
+    with pytest.raises(SystemExit, match="issue_time_utc"):
+        main(command_args(tmp_path, late))
+    assert "on all daylight driving rows" in capsys.readouterr().out  # the other baselines still scored

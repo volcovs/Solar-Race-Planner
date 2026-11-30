@@ -177,11 +177,23 @@ def main(argv: Sequence[str] | None = None) -> None:
     if forecast is None:
         print(f"No forecasts in {args.forecasts}: forecast baseline skipped")
 
-    models = ["persistence_w", "clear_sky_w"] + (["forecast_w"] if forecast is not None else [])
-    scores = score_by_lead(table[table.include], models, baseline="persistence_w")
-    if scores.empty:
-        raise SystemExit("No daylight driving rows where every baseline has a value: nothing to score")
-    print("Array power error (W) by lead time; skill on RMSE against persistence:")
+    driving = table[table.include]
+    if driving.empty:
+        raise SystemExit("No daylight driving rows: nothing to score")
+    _print_scores("all daylight driving rows", driving, ["persistence_w", "clear_sky_w"])
+    if forecast is None:
+        return
+    # Scored apart so a short forecast does not shrink the other baselines' sample.
+    covered = driving[driving.forecast_w.notna()]
+    print(f"Forecast covers {len(covered)} of {len(driving)} daylight driving rows")
+    if covered.empty:
+        raise SystemExit("No forecast run issued before these times: is issue_time_utc the run time?")
+    _print_scores("rows the forecast covers", covered, ["persistence_w", "clear_sky_w", "forecast_w"])
+
+
+def _print_scores(title: str, table: pd.DataFrame, models: list[str]) -> None:
+    scores = score_by_lead(table, models, baseline="persistence_w")
+    print(f"Array power error (W) by lead time on {title}; skill on RMSE against persistence:")
     print(scores.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
 
 

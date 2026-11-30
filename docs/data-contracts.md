@@ -214,7 +214,8 @@ The forecast baseline needs a `km` column in the historical forecast files (each
 WX-02) to match points to the car. It scores one weather model at a time (`--model` picks one when the
 files hold several); rows repeated across files count once. Array power uses the `--car` profile,
 which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py`) compare models only on rows
-where every model has a value.
+where every model has a value: the command scores persistence and clear sky on every daylight
+driving row, then all three on the rows the forecast covers.
 
 ## API: `POST /scenarios` (draft)
 
