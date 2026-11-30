@@ -264,6 +264,26 @@ days only when run with `--open-locked`.
 
 `data/evaluation/ghi_bias_importance.csv` lists each feature's `gain` and `splits` in the final model.
 
+## `data/models/model_weights.json` (v1)
+
+Per-lead weights for the weather models' daily GHI at the BoM stations (AI-04), learned by
+`python -m solar_race_planner.correct.model_weights` from the same files as the bias model. For each
+lead day the weights are ≥ 0 and sum to 1 (constrained least squares), so they mix the models without
+rescaling them. Keep them only if they beat the best single model on the locked days.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `models` | string[] | The models mixed (Open-Meteo names); ACCESS-G keeps no previous runs, so it is not one |
+| `leads` | `{lead_days: {weights: {model: number}, best_single: string}}` | Weights per lead day, and the single model with the lowest RMSE on the training days |
+| `cv_rmse` | `{column: MJ/m²}` | Cross-validated RMSE of the weighted mix, the best single model and the plain mean |
+| `locked_days`, `buffer_days`, `train_days` | | Days never used, and the training span |
+| `inputs`, `built_at`, `git_sha` | | What produced it |
+
+`data/evaluation/model_weights.parquet` has one row per training `(station_id, date, lead_days)`
+(plus the locked days with `--open-locked`): each model's daily forecast total in MJ/m² under its
+model name, `measured_mj_m2`, `split`, and the out-of-fold `weighted_mj_m2`, `best_single_mj_m2` and
+`equal_mj_m2` (the plain mean of the models).
+
 ## `data/models/nowcast.json` (v1)
 
 The live nowcast blend (AI-03), tuned by `python -m solar_race_planner.correct.nowcast`. For a lead
