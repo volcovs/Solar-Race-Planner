@@ -38,6 +38,13 @@ Score the baseline forecasts on the reference race (needs the `model` extra and
 python -m solar_race_planner.evaluate.baselines --car <car.yaml>   # → data/evaluation/baselines.parquet
 ```
 
+Train the daily GHI bias correction on the station data (needs the `model` extra):
+
+```bash
+python -m solar_race_planner.ingest.previous_runs   # past forecasts at the stations → data/forecasts/stations/
+python -m solar_race_planner.correct.ghi_bias       # → data/models/ghi_bias.*, data/evaluation/ghi_bias*
+```
+
 Run (two terminals, with the venv active for the API):
 
 ```bash
@@ -115,6 +122,7 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |
+| [docs/test-plan.md](docs/test-plan.md) | Locked test days and how models are scored |
 | [docs/deployment.md](docs/deployment.md) | Hosting on Northflank |
 | [docs/bwsc-facts.md](docs/bwsc-facts.md) | The competition |
 
