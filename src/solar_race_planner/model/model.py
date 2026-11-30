@@ -63,14 +63,18 @@ def battery_energy_wh(
     return e_battery_j / 3600.0
 
 
-def solar_energy_wh(car: CarConfig, ghi_w_m2: float, time_s: float, temp_c: float = 25.0) -> float:
-    """Energy from the array over `time_s`, in Wh. P = irradiance * area * efficiency * temperature factor.
+def array_power_w(car: CarConfig, ghi_w_m2, temp_c=25.0):
+    """Array power in W. P = irradiance * area * efficiency * temperature factor; works on arrays too.
 
     Flat panels, irradiance used as-is (no sun angle yet); the temperature factor is relative to 25 C.
     """
     temp_factor = 1.0 + car.array.temp_coeff_per_c * (temp_c - 25.0)
-    power_w = ghi_w_m2 * car.array.area_m2 * car.array.efficiency * temp_factor
-    return power_w * time_s / 3600.0
+    return ghi_w_m2 * car.array.area_m2 * car.array.efficiency * temp_factor
+
+
+def solar_energy_wh(car: CarConfig, ghi_w_m2: float, time_s: float, temp_c: float = 25.0) -> float:
+    """Energy from the array over `time_s`, in Wh."""
+    return array_power_w(car, ghi_w_m2, temp_c) * time_s / 3600.0
 
 
 def segment_net_energy_wh(

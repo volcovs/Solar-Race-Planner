@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from solar_race_planner.model.car import CarConfig
@@ -8,6 +9,7 @@ from solar_race_planner.model.model import (
     RHO,
     AeroResistance,
     RollingForce,
+    array_power_w,
     battery_energy_wh,
     segment_net_energy_wh,
     segment_time_s,
@@ -55,6 +57,12 @@ def test_steep_descent_puts_energy_back(car):
 def test_solar_energy_is_power_times_time(car):
     power_w = 800.0 * car.array.area_m2 * car.array.efficiency
     assert solar_energy_wh(car, 800.0, 3600.0) == pytest.approx(power_w)
+
+
+def test_array_power_works_on_arrays(car):
+    power = array_power_w(car, np.array([0.0, 800.0]), np.array([25.0, 45.0]))
+    hot = 800.0 * car.array.area_m2 * car.array.efficiency * (1 + car.array.temp_coeff_per_c * 20)
+    assert power == pytest.approx([0.0, hot])
 
 
 def test_net_energy_is_used_minus_solar(car):

@@ -31,6 +31,15 @@ python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, 
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 ```
 
+Score the baseline forecasts on the reference race (needs `pip install -e ".[model]"` for pvlib,
+`data/reference/telemetry.parquet` and the segments; uses `data/forecasts/historical/` if present).
+`--car` must describe the car that produced the telemetry: the placeholder reference car would
+show up as a constant error (see the `bias` column).
+
+```bash
+python -m solar_race_planner.evaluate.baselines --car configs/car.<reference-race-car>.yaml   # → data/evaluation/baselines.parquet, prints MAE/RMSE/bias/skill by lead time
+```
+
 Run (two terminals, with the venv active for the API):
 
 ```bash
