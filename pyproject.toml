@@ -38,6 +38,7 @@ model = [
     "pvlib>=0.11",
     "lightgbm>=4.5",
     "scikit-learn>=1.5",
+    "scipy>=1.13",
 ]
 dev = [
     "pytest>=8.3",

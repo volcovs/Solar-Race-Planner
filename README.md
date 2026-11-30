@@ -43,6 +43,7 @@ Train the daily GHI bias correction on the station data (needs the `model` extra
 ```bash
 python -m solar_race_planner.ingest.previous_runs   # past forecasts at the stations → data/forecasts/stations/
 python -m solar_race_planner.correct.ghi_bias       # → data/models/ghi_bias.*, data/evaluation/ghi_bias*
+python -m solar_race_planner.correct.model_weights  # per-lead weights for the weather models → data/models/model_weights.json
 ```
 
 Tune the live nowcast blend on the reference race (needs the telemetry and the historical forecasts):
