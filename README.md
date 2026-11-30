@@ -130,6 +130,7 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |
 | [docs/test-plan.md](docs/test-plan.md) | Locked test days and how models are scored |
+| [docs/model-card.md](docs/model-card.md) | What each model predicts, is trained on, its error and limits |
 | [docs/deployment.md](docs/deployment.md) | Hosting on Northflank |
 | [docs/bwsc-facts.md](docs/bwsc-facts.md) | The competition |
 
