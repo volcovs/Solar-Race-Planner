@@ -69,6 +69,23 @@ Team names are left out on purpose. Results give the country only.
   - Each team is issued a satellite phone and UHF CB radios [5].
 - **Climate.** We did not read a source for typical temperatures, dry-season climate or prevailing south-east trade winds. Treat those details as **unverified**.
 
+- **Measured sunlight along the route (reference race 2025).**
+  - BoM's daily global solar exposure exists for stations all along the route, but it is
+    **derived from satellite images**, not measured at the station [20]. BoM's older published
+    uncertainty for its daily gridded estimates is about ±3 MJ/m² (95%) [21].
+  - **No public ground-measured 1-minute data for the 2025 race.** BoM's one-minute solar data
+    (free with registration [22]) is online only "up to December 2020"; newer data is processed
+    with a delay and is offered only on a USB drive for a cost-recovery charge [23]. The Alice
+    Springs BSRN series on PANGAEA ends in June 2020 (checked Nov 2026) [24]. Measured 1-minute
+    data for August 2025 would have to be requested from BoM's data services.
+  - The values are derived for the station's coordinates from satellite images of about 5 km
+    resolution, with no quality flag; the station may be closed (Tennant Creek Post Office closed
+    in 2002 and still has 2025 values) (Note.txt in each download).
+  - Terms (Note.txt in each Climate Data Online download): copyright is held by the Commonwealth
+    of Australia; acknowledge the source; do not reproduce, modify or supply the data without
+    written permission. BoM's general minimum credit is "© Bureau of Meteorology" [25]. So the
+    files stay in `data/` (git-ignored); ask BoM before showing the data itself in the app or pitch.
+
 ## 3. Control stops (2025, from the official route notes [12])
 
 Each control stop is **30 minutes**, plus any penalty time [5]. Teams may do only basic work at a control stop: check tyre pressure and clear debris [2].
@@ -213,5 +230,11 @@ Team names omitted per brief. Times are hours of event time.
 17. Traffic Regulations 1999 (NT), reg 77 (default in a built-up area) and reg 77A (outside one). https://austlii.edu.au/au/legis/nt/consol_reg/tr1999186/s77.html ; https://austlii.edu.au/au/legis/nt/consol_reg/tr1999186/s77a.html
 18. "Speed limits", The Driver's Handbook, SA Government (mylicence.sa.gov.au). https://mylicence.sa.gov.au/roadrules/the-drivers-handbook/speed-limits
 19. Answer to written question 772 (speed limit changes), NT Legislative Assembly. https://parliament.nt.gov.au/__data/assets/pdf_file/0010/896392/Aqst-772-Higgins-Speed-Limits.pdf
+20. About daily global solar exposure data (IDCJAC0016), BoM. https://www.bom.gov.au/climate/cdo/about/about-IDCJAC0016.shtml
+21. Gridded Daily Solar Exposure Metadata, BoM. https://www.bom.gov.au/climate/austmaps/metadata-daily-solar-exposure.shtml
+22. Register to access one minute solar data, BoM. https://www.bom.gov.au/climate/data/oneminsolar/solar_user_reg.shtml
+23. About one minute solar data (IDCJAC0022), BoM. https://www.bom.gov.au/climate/data/oneminsolar/about-IDCJAC0022.shtml
+24. Basic measurements of radiation at station Alice Springs (1995-01 et seq), BSRN on PANGAEA. https://doi.pangaea.de/10.1594/PANGAEA.987241
+25. Copyright, Bureau of Meteorology. https://www.bom.gov.au/copyright
 
 **Fetch failures, not cited:** the official 2025 control-stop web page (https://worldsolarchallenge.org/2025-event/2025-control) and drive.com.au both returned HTTP 403. carsales.com.au also returned 403. The control-stop table in §3 therefore comes from the official route notes PDF [12].

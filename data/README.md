@@ -12,6 +12,9 @@ data/
   route/raw/overpass.json      cached OpenStreetMap download (roads)
   route/raw/places.json        cached OpenStreetMap download (towns along the route)
   forecasts/                   (later tickets)
+  stations/stations.parquet    BoM solar stations along the route (DAT-10)
+  stations/solar.parquet       their daily solar exposure for the reference race window
+  stations/raw/                BoM station list (cached) and the daily .zip files saved by hand
   plans/                       (later tickets)
 ```
 
