@@ -9,7 +9,7 @@ each model's command (see the README).
 | [Daily GHI bias correction](#daily-ghi-bias-correction-ai-02) | AI-02 | Tomorrow's to 3 days' daily solar exposure | Yes: 24–26 % lower error than the raw forecast | Not opened yet | No |
 | [Live nowcast blend](#live-nowcast-blend-ai-03) | AI-03 | Array power for the next 2 h | Yes for the first hour (38 % at 15 min, 12 % at 1 h); nothing after 90 min | Not opened yet | No |
 | [Multi-model weights](#multi-model-weights-ai-04) | AI-04 | Daily solar exposure from a mix of weather models | Yes: 9–16 % lower error than the best single model | Not opened yet | No |
-| [Plan explainer](#plan-explainer-ai-05) | AI-05 | Plain-language answers about a plan | Not built | | |
+| [Plan explainer](#plan-explainer-ai-05) | AI-05 | Plain-language answers about the plan, from its numbers | 5 of 5 test questions answered from tool numbers only (one run, 2026-11-30) | n/a | Sample plan only |
 
 ## How the models are judged
 
@@ -163,8 +163,47 @@ correction (about 1.53 alone); combining the two is not built.
 
 ## Plan explainer (AI-05)
 
-Not built yet. This section will say what it answers, that it only reports numbers returned by the
-plan and scenario API (never its own), and how to switch it off.
+**Answers** strategists' questions about the plan ("why slow down at km 1,200?", "what if clouds
+arrive 1 h early?") in two to five sentences. Google Gemini (default `gemini-3.8-flash`, on the free
+tier) calls three tools (plan summary, conditions at a km, run a scenario) and writes the answer.
+Free-tier content may be used by Google to improve its products, so only the sample plan and the
+questions are sent; don't point it at confidential plans on the free tier. It is not trained: it is a system prompt and
+tool definitions. Code: `assistant/`; endpoint: `POST /assistant`.
+
+**Numbers only from the tools.** Every number in an answer must appear in a tool result or the
+question (rounding allowed). An answer that fails the check is sent back once for a rewrite and then
+withheld. The check catches invented numbers, but a small number that happens to match some value in a
+tool result still passes. Every tool call is logged by the API and returned with the answer.
+
+**Data:** a labelled sample plan (made-up clouds and wind, a stand-in planner, battery use from the
+energy model) until the plan API exists. Every answer built on it says so.
+
+**Offline:** without `GEMINI_API_KEY`, or when the Gemini API fails, fixed templates answer the demo
+questions from the same tools and decline everything else.
+
+**Error:** one live run on 2026-11-30 (free tier), with the opt-in tests (`pytest -m live`, with
+`GEMINI_API_KEY` set): the two demo questions and three it cannot answer. All five answers used the
+right tool and passed the number check first time. On km 1,200 it said the car is not slower there
+(76.8 against 66.3 km/h); the motor temperature, a bigger array and next year's weather were declined
+as not in the plan. They were answered by the fallback model `gemini-3.5-flash-lite`: `gemini-3.8-flash`
+was answering 503 (overloaded) and 429 (free-tier limit) that day. Wording can be clumsy ("the finish
+time changes by -25 minutes"). Five questions is a smoke test, not a measured error rate.
+
+**Availability:** on the free tier the main model is often busy. A busy (429/503) or hanging model is
+retried for a few seconds, then `SRP_ASSISTANT_FALLBACK_MODEL` takes the question; when both are busy
+it gives the canned answers.
+
+**Known failure cases**
+
+- **Wrong premises.** In the sample plan the car does not slow down at km 1,200 (it is 10.5 km/h above
+  average); a good answer says so. The canned answer does; the live answer depends on the model.
+- **Questions the tools don't cover** (motor temperature, a different car, next year's weather): it
+  should say the plan doesn't tell it. The number check stops made-up figures, not vague wording.
+- **Cost and abuse.** Each live question is a paid API call with up to 6 turns. Live questions are
+  capped (`SRP_ASSISTANT_PER_MINUTE` per client, `SRP_ASSISTANT_PER_DAY` overall; beyond them, canned
+  answers), but the endpoint has no authentication, and the caps are per process and reset on restart.
+
+**Switch it off:** remove `GEMINI_API_KEY`; it then gives only the canned answers.
 
 ## Data sheet
 
