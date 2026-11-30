@@ -248,3 +248,107 @@ describe("MapPage", () => {
     });
   });
 });
+
+/** Answers POST /assistant with `reply` (or fails), on top of the other stubbed responses; returns the questions sent. */
+function answerWith(reply: unknown, ok = true) {
+  const others = globalThis.fetch as unknown as (url: string, init?: RequestInit) => Promise<unknown>;
+  const asked: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/assistant")) return others(url, init);
+      asked.push(JSON.parse(String(init?.body)).question);
+      return { ok, status: ok ? 200 : 502, json: async () => reply };
+    }),
+  );
+  return asked;
+}
+
+const REPLY = {
+  answer: "At km 120 the plan drives 76.8 km/h; it is slowest past km 1,200.",
+  mode: "offline",
+  grounded: true,
+  sample: true,
+  note: "No GEMINI_API_KEY set: canned answers only.",
+  tool_calls: [{ tool: "get_conditions_at_km", input: { km: 120 }, result: { sample: true, km: 120, planned_speed_kmh: 76.8 } }],
+};
+
+describe("MapPage assistant", () => {
+  async function ask() {
+    await openTimeline();
+    fireEvent.click(screen.getByRole("button", { name: "Ask about the plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Why slow down at km 1,200?" }));
+    await screen.findByText(/the plan drives 76.8 km\/h/);
+  }
+
+  it("asks a demo question and shows the answer with the numbers used", async () => {
+    const asked = answerWith(REPLY);
+
+    await ask();
+
+    expect(asked).toEqual(["Why slow down at km 1,200?"]);
+    expect(screen.queryByText(/GEMINI_API_KEY/)).not.toBeInTheDocument(); // offline notes aren't shown
+    expect(screen.getByText("Canned answer")).toBeInTheDocument();
+    expect(screen.getByText("Sample data")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Numbers used"));
+    expect(screen.getByText("Conditions at km 120")).toBeInTheDocument();
+    expect(screen.getByText("planned speed kmh")).toBeInTheDocument();
+  });
+
+  it("goes to a km in the answer on the map and the timeline", async () => {
+    answerWith(REPLY);
+    await ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "km 120" }));
+
+    expect(screen.getByRole("region", { name: "At the cursor" })).toHaveTextContent("km 120");
+    expect(screen.getByRole("region", { name: "Selected stretch" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "km 1,200" })); // past this route's finish
+    expect(screen.getByRole("region", { name: "At the cursor" })).toHaveTextContent("km 334");
+  });
+
+  it("asks a typed question and says when the assistant can't be reached", async () => {
+    const asked = answerWith({}, false);
+    await openTimeline();
+    fireEvent.click(screen.getByRole("button", { name: "Ask about the plan" }));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Your question" }), { target: { value: "  What is the plan?  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The assistant isn't reachable (/assistant: 502)");
+    expect(asked).toEqual(["What is the plan?"]);
+  });
+
+  it("is on every page, and a km in an answer opens the map there", async () => {
+    answerWith(REPLY);
+    render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/"] })} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Ask about the plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Why slow down at km 1,200?" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "km 120" }));
+
+    expect(await screen.findByRole("region", { name: "At the cursor" })).toHaveTextContent("km 120");
+    expect(screen.getByRole("heading", { level: 1, name: "Route map" })).toBeInTheDocument();
+  });
+
+  it("keeps the conversation when closed and opened again", async () => {
+    answerWith(REPLY);
+    await ask();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the assistant" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ask about the plan" }));
+
+    expect(screen.getByText(/the plan drives 76.8 km\/h/)).toBeInTheDocument();
+  });
+
+  it("closes the panel and offers to open it again", async () => {
+    await openMap();
+    fireEvent.click(screen.getByRole("button", { name: "Ask about the plan" }));
+    expect(screen.queryByRole("button", { name: "Ask about the plan" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close the assistant" }));
+
+    expect(screen.queryByRole("complementary", { name: "Ask about the plan" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask about the plan" })).toBeInTheDocument();
+  });
+});
