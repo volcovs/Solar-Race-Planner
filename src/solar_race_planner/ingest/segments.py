@@ -4,12 +4,16 @@ Distances are geodesic (WGS84 ellipsoid), the same measure as the route's `lengt
 segment's km is the route's km. A projected CRS would stretch them by up to ~0.4% over a
 3,000 km north–south route.
 
-Run (reads data/route/route.parquet and the race config; writes data/route/segments.parquet and
-data/route/control_stops.parquet):
+Each segment also gets its speed limit and town flag (DAT-06, `speed_limits`), from the OpenStreetMap
+roads the route was built from and a small download of the places along it (cached).
+
+Run (reads data/route/route.parquet, data/route/raw/overpass.json and the race config; writes
+data/route/segments.parquet and data/route/control_stops.parquet):
     python -m solar_race_planner.ingest.segments
 """
 
 import argparse
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -21,6 +25,8 @@ from shapely.geometry import LineString
 
 from solar_race_planner.ingest.control_stops import link, place_stops
 from solar_race_planner.ingest.line import GEOD, along, walk
+from solar_race_planner.ingest.route import OVERPASS_URL, fetch_overpass
+from solar_race_planner.ingest.speed_limits import add_speed_limits, places_query
 
 SEGMENT_M = 100.0
 
@@ -70,12 +76,30 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--route", type=Path, default=Path("data/route/route.parquet"))
     parser.add_argument("--out", type=Path, default=Path("data/route/segments.parquet"))
     parser.add_argument("--stops-out", type=Path, default=Path("data/route/control_stops.parquet"))
+    parser.add_argument(
+        "--roads",
+        type=Path,
+        default=Path("data/route/raw/overpass.json"),
+        help="the OpenStreetMap roads cached by ingest.route",
+    )
+    parser.add_argument("--refresh", action="store_true", help="download the places again even if cached")
+    parser.add_argument(
+        "--overpass-url", default=OVERPASS_URL, help="another Overpass server if the default is busy"
+    )
     args = parser.parse_args(argv)
 
     race = yaml.safe_load(args.config.read_text())
     line = gpd.read_parquet(args.route).geometry.iloc[0]
     check_direction(line, race["route"]["start"])
     segments, stops = link(segment_route(line), place_stops(line, race))
+
+    if not args.roads.exists():
+        raise SystemExit(f"{args.roads} is missing: run `python -m solar_race_planner.ingest.route` first.")
+    roads = json.loads(args.roads.read_text())["response"]
+    places = fetch_overpass(
+        places_query(line), args.roads.parent / "places.json", args.overpass_url, args.refresh
+    )["elements"]
+    segments = add_speed_limits(segments, line, roads, places, race["speed_limits"])
 
     for stop in stops.itertuples():
         off = f"{stop.off_route_m:.0f} m off the route" if stop.km_source == "snapped" else "on the highway"
@@ -85,6 +109,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     segments.to_parquet(args.out, index=False)
     stops.to_parquet(args.stops_out, index=False)
     print(f"Wrote {args.out}: {len(segments)} segments, {segments.km_end.iloc[-1]:.3f} km")
+    km = segments.km_end - segments.km_start
+    by_source = km.groupby(segments.speed_limit_source).sum()
+    print("  speed limit by source (km): " + ", ".join(f"{k} {v:.0f}" for k, v in by_source.items()))
+    towns = segments[segments.in_town].groupby("town_name", sort=False).km_start.agg(["min", "max"])
+    print(f"  {len(towns)} towns: " + ", ".join(f"{n} (km {r['min']:.0f})" for n, r in towns.iterrows()))
     print(f"Wrote {args.stops_out}: {len(stops)} control stops")
 
 

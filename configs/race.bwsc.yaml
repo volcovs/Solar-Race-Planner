@@ -46,3 +46,36 @@ forecast_points:
     - {name: Port Wakefield, lat: -34.18, lon: 138.16}
   hazards:                  # official km from the route notes
     - {name: Ghan railway overpass (high cross winds), km: 1140}
+
+    
+# Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
+# OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
+# default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.
+# Sources: docs/bwsc-facts.md [16]–[18]. Signed 130 km/h sections come from OSM tags.
+speed_limits:
+  regions:                 # north to south; each ends at `until_lat` (the NT/SA border is 26° S)
+    - {name: Northern Territory, until_lat: -26.0, open_road_kmh: 110, urban_kmh: 60}
+    - {name: South Australia, open_road_kmh: 100, urban_kmh: 50}
+  town:                    # in a town: limit at or below max_kmh, inside an OSM place's outline (or this
+                           # close to it, for a place drawn only as a point)
+    max_kmh: 80
+    radius_m: {city: 8000, town: 3000, village: 1500}
+  overrides: []            # limits the race rules set; they replace OSM: {km_from, km_to, kmh, note}
+
+# Reference race: the latest edition with data, for back-tests and training (DAT-09, DAT-10).
+# The planner targets the next edition; this one is in the past. Dates: docs/bwsc-facts.md §3.
+reference_race:
+  name: BWSC 2025
+  first_day: 2025-08-24    # start in Darwin
+  last_day: 2025-08-29     # finish closes 17:30
+  window_days: 28          # days kept before and after the race, for training
+
+# BoM stations with daily solar exposure along the route (ticket DAT-10):
+# solar_race_planner.ingest.stations
+stations:
+  spacing_km: 300          # without `ids`: suggest one station per this much route, nearest the road
+  max_off_route_km: 25
+  # The stations used (their daily files are downloaded by hand). Delete the list to get a new
+  # suggestion. Emerald Springs, Katherine, Maryville, Tennant Creek, Tea Tree Well, Erldunda,
+  # Marla, Coober Pedy, Hesso, Redhill, Adelaide (St Peters).
+  ids: [14205, 14971, 15136, 15087, 15520, 15637, 16085, 16007, 16015, 21113, 23022]

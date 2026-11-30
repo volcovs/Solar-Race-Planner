@@ -23,7 +23,7 @@ The race route as one line, built from OpenStreetMap by
 `data/route/raw/overpass.json` caches the Overpass response with its query; delete it
 or pass `--refresh` to download again.
 
-## `data/route/segments.parquet` (v2)
+## `data/route/segments.parquet` (v3)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
 `python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
@@ -40,8 +40,13 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `heading_deg` | float64 | degrees, 0–360 | Compass bearing of travel from the segment's start to its end (0 = north, 90 = east); the direction the car drives, which wind angles (MOD-03) use |
 | `control_stop` | bool | | The segment holds a control stop (DAT-03) |
 | `control_stop_name` | string, null | | That stop's name; null elsewhere |
+| `speed_limit_kmh` | float64 | km/h | Legal limit (DAT-06): the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
+| `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
+| `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
+| `town_name` | string, null | | That place's name; null elsewhere |
 
-v2 added `control_stop` and `control_stop_name`. The command refuses a route line that doesn't
+v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
+`in_town` and `town_name`. The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
@@ -91,6 +96,48 @@ EPSG:4326, one row per point in route order (~230 rows). Feed the forecast clien
   finish, control stop or (for towns) hazard; the command lists those it skips.
 - Each segment is served by the point nearest its midpoint, so every segment belongs to exactly one point.
 
+
+## `data/stations/stations.parquet` (v1)
+
+Bureau of Meteorology (BoM) stations with daily global solar exposure along the route, built by
+`python -m solar_race_planner.ingest.stations` (DAT-10). One row per station, in route order: the
+stations pinned in the race config (`stations.ids`), each within `stations.max_off_route_km` of the
+route. Without `ids`, the command suggests at most one per `stations.spacing_km` of route, the one
+nearest the road, whose record covers the reference race window (`reference_race`).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | BoM station number (Climate Data Online pads it to 6 digits) |
+| `name` | string | | As in BoM's station list |
+| `lat`, `lon` | float64 | degrees, EPSG:4326 | The station |
+| `route_km` | float64 | km | Route km of the nearest point on the route (to ~50 m) |
+| `off_route_km` | float64 | km | Geodesic distance from that point |
+
+## `data/stations/solar.parquet` (v1)
+
+Daily global solar exposure at those stations for the reference race window, read from the
+Climate Data Online files (product IDCJAC0016) saved by hand in `data/stations/raw/`, as .zip files
+or unpacked folders (BoM blocks
+automated downloads; the command lists the stations still missing). One row per
+`(station_id, date)` with a value; days without one are left out.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | As in `stations.parquet` |
+| `date` | date | local day | The day the total covers, midnight to midnight local time (not UTC) |
+| `exposure_mj_m2` | float64 | MJ/m² | Total global solar exposure on a horizontal surface that day |
+| `source` | string | | `bom_satellite_daily` |
+
+**Notes:**
+- **Satellite, not a ground instrument:** BoM derives this value from satellite images; the
+  station only gives the place. It is an independent check on the forecast, not a measurement
+  at the site.
+- **Daily totals only:** MJ/m² per day is not irradiance (W/m²). Compare it with the forecast's
+  irradiance summed over the same local day (1 MJ/m² = 1e6 J/m²; W/m² × seconds = J/m²), never
+  hour by hour.
+- **Terms:** acknowledge "© Commonwealth of Australia, Bureau of Meteorology". BoM's terms forbid
+  reproducing, modifying or supplying the data without written permission, so the files stay in
+  `data/` (git-ignored); see `docs/bwsc-facts.md`.
 
 ## API: `GET /plan` and `GET /forecast` (draft)
 
@@ -172,6 +219,33 @@ Multi-point weather forecast sampled along the route from the Open-Meteo Forecas
 - **Model forecasts, not observations:** all values are numerical weather prediction output, not measurements.
 - **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
 
+## `data/evaluation/baselines.parquet` (v1)
+
+Baseline array-power forecasts for the reference race, written by
+`python -m solar_race_planner.evaluate.baselines` (AI-01) from `data/reference/telemetry.parquet`
+(DAT-08), `data/route/segments.parquet` and, if present, `data/forecasts/historical/*.parquet`
+(WX-05). One row per issue time (every 30 min on the telemetry clock) and lead time (30, 60, 180,
+360 min), kept only where the telemetry has a measurement at the valid time. Each baseline uses only
+what was known at the issue time; the car's position at the valid time comes from the telemetry.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `issue_time_utc` | timestamp (UTC) | | When the forecast is made |
+| `lead_minutes` | int | min | How far ahead |
+| `time_utc` | timestamp (UTC) | | Valid time: `issue_time_utc` + `lead_minutes` |
+| `km` | float64 | km | Where the car was at the valid time |
+| `observed_w` | float64 | W | Measured array power at the valid time |
+| `include` | bool | | Counts in array-power metrics: driving (≥ 5 km/h) and the sun above the horizon |
+| `persistence_w` | float64 | W | Mean measured array power over the hour before the issue time |
+| `clear_sky_w` | float64 | W | pvlib Ineichen clear-sky GHI at the car's position, through the energy model's array power (MOD-02) at 25 °C |
+| `forecast_w` | float64, null | W | Open-Meteo GHI and temperature from the latest run issued by the issue time, at the nearest forecast point, through the same array power; only when historical forecasts exist; null where no run covers the valid time |
+
+The forecast baseline needs a `km` column in the historical forecast files (each point's route km,
+WX-02) to match points to the car. It scores one weather model at a time (`--model` picks one when the
+files hold several); rows repeated across files count once. Array power uses the `--car` profile,
+which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py`) compare models only on rows
+where every model has a value: the command scores persistence and clear sky on every daylight
+driving row, then all three on the rows the forecast covers.
 
 ## API: `POST /scenarios` (draft)
 
