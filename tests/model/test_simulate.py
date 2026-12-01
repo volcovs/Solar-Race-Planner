@@ -9,6 +9,7 @@ from solar_race_planner.model.speed_simulator import compare_speeds, simulate_co
 
 CAR_FILE = Path(__file__).parents[2] / "configs" / "car.reference.yaml"
 
+
 @pytest.fixture(scope="module")
 def car() -> CarConfig:
     return CarConfig.from_yaml(CAR_FILE)
