@@ -55,11 +55,16 @@ python -m solar_race_planner.correct.nowcast --car <car.yaml>   # → data/model
 Run (two terminals, with the venv active for the API):
 
 ```bash
-uvicorn solar_race_planner.serve.app:app --reload   # API on http://localhost:8000 (docs at /docs)
+uvicorn solar_race_planner.serve.app:app --reload --env-file .env   # API on http://localhost:8000 (docs at /docs)
 cd frontend && npm run dev                          # web app on http://localhost:5173
 ```
 
 **Once the API serves actual data, rebuild the project and run with `VITE_API_MOCK=false`.**
+
+The plan explainer (`POST /assistant`, try it at http://localhost:8000/docs) answers with Google Gemini when
+`GEMINI_API_KEY` is set in `.env` (a free key from aistudio.google.com; see `.env.example`; `docker compose`
+reads it too), and with canned answers to the demo
+questions when it isn't. It runs on sample data until the plan API exists.
 
 `VITE_REPO_URL` (optional, at build time) points the web app's Contact links at a fork.
 
