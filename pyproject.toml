@@ -19,6 +19,10 @@ dependencies = [
     "pandas>=2.2",
     "pyarrow>=18",
     "httpx>=0.28",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "geoalchemy2>=0.17"
 ]
 
 [project.optional-dependencies]
@@ -63,3 +67,4 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]  # FastAPI Depends() in function defaults is the documented pattern
