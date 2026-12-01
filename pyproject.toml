@@ -43,6 +43,7 @@ model = [
 dev = [
     "pytest>=8.3",
     "ruff==0.17.4",  # exact: each release can change the format CI checks against
+    "matplotlib>=3.9",  # plots in local demo scripts (model/run_speed_simulator.py)
 ]
 
 [tool.setuptools.packages.find]
