@@ -40,16 +40,15 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
-# CORS configuration (support GET, POST, OPTIONS)
+# CORS configuration
 cors_origins = [
     o.strip().rstrip("/") for o in os.environ.get("SRP_CORS_ORIGINS", "http://localhost:5173").split(",")
 ]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o for o in cors_origins if o],
-    allow_credentials=True,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 

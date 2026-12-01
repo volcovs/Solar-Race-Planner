@@ -7,6 +7,19 @@ from sqlalchemy.orm import Session
 
 from solar_race_planner.storage.access import get_route_segments, insert_route_segments
 
+# Map from the DAT-02 segments.parquet column names to the ORM / DB column names.
+_PARQUET_TO_DB: dict[str, str] = {
+    "segment_id": "segment_index",
+    "km_start": "km",  # use the segment start as the representative km value
+    "lat": "latitude",
+    "lon": "longitude",
+    "control_stop": "is_control_stop",
+    "grade_pct": "slope_pct",
+}
+
+# Columns produced by segments.parquet that have no DB counterpart — drop them.
+_PARQUET_DROP = {"km_end"}
+
 
 def export_route_to_parquet(session: Session, output_path: Path | str) -> int:
     """Export route segments to a Parquet file."""
@@ -35,7 +48,23 @@ def export_route_to_parquet(session: Session, output_path: Path | str) -> int:
 
 
 def import_route_from_parquet(session: Session, input_path: Path | str) -> int:
-    """Load route segments from a local Parquet file into PostGIS/Postgres."""
+    """Load route segments from a DAT-02 segments.parquet file into PostGIS/Postgres.
+
+    Renames columns from the ingest schema (segment_id, km_start, lat, …) to the
+    database schema (segment_index, km, latitude, …) and drops columns that have no
+    DB counterpart (km_end).  Existing rows with the same segment_index are skipped
+    via INSERT … ON CONFLICT DO NOTHING so a second import is safe.
+    """
     df = pd.read_parquet(input_path)
-    records = df.to_dict(orient="records")
+
+    # Drop columns not needed in the DB
+    df = df.drop(columns=[c for c in _PARQUET_DROP if c in df.columns])
+
+    # Rename ingest column names to DB column names
+    df = df.rename(columns={k: v for k, v in _PARQUET_TO_DB.items() if k in df.columns})
+
+    # Convert pandas NaN / pd.NA to None so SQLAlchemy/DB drivers receive NULL
+    records = [
+        {k: (None if pd.isna(v) else v) for k, v in row.items()} for row in df.to_dict(orient="records")
+    ]
     return insert_route_segments(session, records)

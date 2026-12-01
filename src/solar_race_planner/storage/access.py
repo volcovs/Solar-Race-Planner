@@ -1,9 +1,11 @@
 """Data access functions for queries and mutations."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import desc, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from solar_race_planner.storage.models import (
@@ -15,13 +17,68 @@ from solar_race_planner.storage.models import (
     WeatherForecast,
 )
 
+_ROUTE_SEGMENT_DEFAULTS: dict[str, object] = {
+    "elevation_m": 0.0,
+    "slope_pct": 0.0,
+    "heading_deg": 0.0,
+    "speed_limit_kmh": 110.0,
+    "roughness_z0": 0.03,
+    "is_control_stop": False,
+    "control_stop_name": None,
+}
+_ROUTE_UPSERT_BATCH_SIZE = 500
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Normalize a datetime to timezone-aware UTC (SQLite strips tzinfo on read)."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
 
 def insert_route_segments(session: Session, segments: list[dict]) -> int:
-    """Bulk insert or replace route segments."""
-    models = [RouteSegment(**s) for s in segments]
-    session.add_all(models)
+    """Bulk insert or update (upsert) route segments keyed on segment_index."""
+    if not segments:
+        return 0
+
+    include_geom = any("geom" in s for s in segments)
+    rows: list[dict] = []
+    for seg in segments:
+        row = {
+            "segment_index": seg["segment_index"],
+            "km": seg["km"],
+            "latitude": seg["latitude"],
+            "longitude": seg["longitude"],
+            **{k: seg.get(k, default) for k, default in _ROUTE_SEGMENT_DEFAULTS.items()},
+        }
+        if include_geom:
+            row["geom"] = seg.get("geom")
+        rows.append(row)
+
+    dialect = session.bind.dialect.name if session.bind is not None else ""
+    insert_fn = pg_insert if dialect == "postgresql" else sqlite_insert if dialect == "sqlite" else None
+
+    if insert_fn is not None:
+        update_cols = [c for c in rows[0] if c != "segment_index"]
+        for i in range(0, len(rows), _ROUTE_UPSERT_BATCH_SIZE):
+            batch = rows[i : i + _ROUTE_UPSERT_BATCH_SIZE]
+            stmt = insert_fn(RouteSegment).values(batch)
+            stmt = stmt.on_conflict_do_update(
+                index_elements=["segment_index"],
+                set_={col: getattr(stmt.excluded, col) for col in update_cols},
+            )
+            session.execute(stmt)
+    else:
+        for row in rows:
+            existing = session.execute(
+                select(RouteSegment).where(RouteSegment.segment_index == row["segment_index"])
+            ).scalar_one_or_none()
+            if existing is None:
+                session.add(RouteSegment(**row))
+            else:
+                for col, val in row.items():
+                    setattr(existing, col, val)
+
     session.commit()
-    return len(models)
+    return len(rows)
 
 
 def get_route_segments(
@@ -46,11 +103,42 @@ def insert_weather_forecasts(session: Session, forecasts: list[dict]) -> int:
 def get_forecast_at_km(
     session: Session, km: float, target_time: datetime | None = None
 ) -> WeatherForecast | None:
-    """Get the closest forecast point for a given km and time."""
+    """Get the closest forecast point to `km` (within ±1 km) and `target_time`."""
     stmt = select(WeatherForecast).where(WeatherForecast.km >= km - 1.0, WeatherForecast.km <= km + 1.0)
-    if target_time:
-        stmt = stmt.order_by(WeatherForecast.valid_time.desc())
-    return session.execute(stmt).scalars().first()
+    candidates = session.execute(stmt).scalars().all()
+    if not candidates:
+        return None
+
+    if target_time is not None:
+        target_utc = _as_utc(target_time)
+        return min(
+            candidates,
+            key=lambda f: (
+                abs(f.km - km),
+                abs((_as_utc(f.valid_time) - target_utc).total_seconds()),
+                -_as_utc(f.issued_at).timestamp(),
+            ),
+        )
+
+    return min(
+        candidates,
+        key=lambda f: (
+            abs(f.km - km),
+            -_as_utc(f.issued_at).timestamp(),
+            _as_utc(f.valid_time).timestamp(),
+        ),
+    )
+
+
+def get_forecasts(
+    session: Session, target_time: datetime | None = None, limit: int = 500
+) -> Sequence[WeatherForecast]:
+    """Retrieve weather forecasts ordered by km (filtered near target_time if given)."""
+    stmt = select(WeatherForecast)
+    if target_time is not None:
+        stmt = stmt.where(WeatherForecast.valid_time >= _as_utc(target_time))
+    stmt = stmt.order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc()).limit(limit)
+    return session.execute(stmt).scalars().all()
 
 
 def save_plan(session: Session, plan_data: dict, segments_data: list[dict]) -> Plan:

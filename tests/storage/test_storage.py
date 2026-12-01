@@ -1,13 +1,17 @@
 """Tests for the storage layer. Runs offline with an in-memory SQLite database."""
 
 import sqlite3
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import geoalchemy2.admin.dialects.sqlite as sqlite_admin
+import pandas as pd
 import pytest
+from alembic import command
+from alembic.config import Config
 from geoalchemy2 import Geometry
-from sqlalchemy import create_engine, event
+from sqlalchemy import DateTime, create_engine, event
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 
@@ -22,7 +26,7 @@ from solar_race_planner.storage.access import (
     save_plan,
     save_telemetry_reading,
 )
-from solar_race_planner.storage.db import Base, get_database_url
+from solar_race_planner.storage.db import Base, ensure_postgis_extension, get_database_url
 from solar_race_planner.storage.parquet_io import (
     export_route_to_parquet,
     import_route_from_parquet,
@@ -219,3 +223,141 @@ def test_parquet_export_and_import(db_session, tmp_path: Path):
     imported_count = import_route_from_parquet(new_session, parquet_file)
     assert imported_count == 2
     assert len(get_route_segments(new_session)) == 2
+
+
+def test_insert_route_segments_upserts_without_unique_error(db_session):
+    """A second insert/import with the same segment_index updates instead of crashing."""
+    insert_route_segments(
+        db_session,
+        [{"segment_index": 0, "km": 0.0, "latitude": -12.46, "longitude": 130.84, "elevation_m": 25.0}],
+    )
+    insert_route_segments(
+        db_session,
+        [{"segment_index": 0, "km": 0.0, "latitude": -12.46, "longitude": 130.84, "elevation_m": 42.0}],
+    )
+    segs = get_route_segments(db_session)
+    assert len(segs) == 1
+    assert segs[0].elevation_m == 42.0
+
+
+def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
+    """import_route_from_parquet maps DAT-02/DAT-04 column names and NaN control stops."""
+    parquet_file = tmp_path / "segments.parquet"
+    df = pd.DataFrame(
+        [
+            {
+                "segment_id": 0,
+                "km_start": 0.0,
+                "km_end": 0.1,
+                "lat": -12.463,
+                "lon": 130.838,
+                "heading_deg": 175.0,
+                "control_stop": False,
+                "control_stop_name": None,
+                "grade_pct": 1.2,
+            },
+            {
+                "segment_id": 3220,
+                "km_start": 322.0,
+                "km_end": 322.1,
+                "lat": -14.465,
+                "lon": 132.263,
+                "heading_deg": 162.0,
+                "control_stop": True,
+                "control_stop_name": "Katherine",
+                "grade_pct": -0.5,
+            },
+        ]
+    )
+    df.to_parquet(parquet_file, index=False)
+
+    imported = import_route_from_parquet(db_session, parquet_file)
+    assert imported == 2
+
+    # Re-importing the same file should succeed idempotently
+    imported_again = import_route_from_parquet(db_session, parquet_file)
+    assert imported_again == 2
+
+    segs = get_route_segments(db_session)
+    assert len(segs) == 2
+    assert segs[0].segment_index == 0
+    assert segs[0].km == 0.0
+    assert segs[0].latitude == pytest.approx(-12.463)
+    assert segs[0].slope_pct == pytest.approx(1.2)
+    assert segs[0].is_control_stop is False
+    assert segs[0].control_stop_name is None
+
+    assert segs[1].segment_index == 3220
+    assert segs[1].is_control_stop is True
+    assert segs[1].control_stop_name == "Katherine"
+    assert segs[1].slope_pct == pytest.approx(-0.5)
+
+
+def test_get_forecast_at_km_picks_closest_km_and_target_time(db_session):
+    """get_forecast_at_km selects nearest km first and closest valid_time to target_time."""
+    forecasts = [
+        {
+            "issued_at": datetime(2026, 11, 15, 6, 0, tzinfo=UTC),
+            "valid_time": datetime(2026, 11, 15, 8, 0, tzinfo=UTC),
+            "km": 10.0,
+            "ghi_w_m2": 700.0,
+        },
+        {
+            "issued_at": datetime(2026, 11, 15, 6, 0, tzinfo=UTC),
+            "valid_time": datetime(2026, 11, 15, 10, 0, tzinfo=UTC),
+            "km": 10.0,
+            "ghi_w_m2": 950.0,
+        },
+        {
+            "issued_at": datetime(2026, 11, 15, 12, 0, tzinfo=UTC),
+            "valid_time": datetime(2026, 11, 15, 9, 0, tzinfo=UTC),
+            "km": 10.5,
+            "ghi_w_m2": 820.0,
+        },
+    ]
+    insert_weather_forecasts(db_session, forecasts)
+
+    # Without target_time, km=10.2 should pick km=10.0 (0.2 km away), NOT km=10.5 (0.3 km away)
+    nearest = get_forecast_at_km(db_session, km=10.2)
+    assert nearest is not None
+    assert nearest.km == 10.0
+
+    # With target_time=09:45 UTC, should pick the 10:00 UTC row at km=10.0
+    at_target = get_forecast_at_km(db_session, km=10.2, target_time=datetime(2026, 11, 15, 9, 45, tzinfo=UTC))
+    assert at_target is not None
+    assert at_target.km == 10.0
+    assert at_target.ghi_w_m2 == 950.0
+
+
+def test_alembic_migration_matches_models_and_includes_geom_and_timezones(capsys):
+    """Verify the Alembic migration creates geom and timezone-aware UTC timestamps."""
+    repo_root = Path(__file__).parents[2]
+    cfg = Config(str(repo_root / "alembic.ini"))
+    cfg.set_main_option("script_location", str(repo_root / "migrations"))
+    command.upgrade(cfg, "head", sql=True)
+
+    ddl = capsys.readouterr().out
+    assert "CREATE EXTENSION IF NOT EXISTS postgis" in ddl
+    assert "geom geometry(POINT,4326)" in ddl
+    assert "TIMESTAMP WITH TIME ZONE" in ddl
+    assert "WITHOUT TIME ZONE" not in ddl
+
+    # Verify all ORM DateTime columns also use timezone=True
+    for table in Base.metadata.tables.values():
+        for col in table.columns:
+            if isinstance(col.type, DateTime):
+                assert col.type.timezone is True, f"{table.name}.{col.name} must have timezone=True"
+
+
+def test_database_url_requires_env_in_production(monkeypatch):
+    monkeypatch.delenv("SRP_DATABASE_URL", raising=False)
+    monkeypatch.setenv("SRP_ENV", "production")
+    with pytest.raises(RuntimeError, match="SRP_DATABASE_URL"):
+        get_database_url()
+
+
+def test_ensure_postgis_extension_does_not_swallow_errors():
+    """ensure_postgis_extension raises when executed against a non-PostGIS engine."""
+    engine = create_test_engine()
+    with pytest.raises(SQLAlchemyError):
+        ensure_postgis_extension(engine)

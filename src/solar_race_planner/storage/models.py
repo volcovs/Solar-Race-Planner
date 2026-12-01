@@ -45,8 +45,8 @@ class WeatherForecast(Base):
     __tablename__ = "weather_forecasts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    issued_at: Mapped[datetime] = mapped_column(DateTime, index=True)
-    valid_time: Mapped[datetime] = mapped_column(DateTime, index=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    valid_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     km: Mapped[float] = mapped_column(Float, index=True)
 
     ghi_w_m2: Mapped[float] = mapped_column(Float, default=0.0)
@@ -70,15 +70,15 @@ class Plan(Base):
     __tablename__ = "plans"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     car_profile_hash: Mapped[str] = mapped_column(String(64), index=True)
     start_km: Mapped[float] = mapped_column(Float, default=0.0)
-    start_time: Mapped[datetime] = mapped_column(DateTime)
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     start_soc: Mapped[float] = mapped_column(Float, default=1.0)
     status: Mapped[str] = mapped_column(String(20), default="completed")
     safe_under_p10: Mapped[bool] = mapped_column(Boolean, default=True)
     total_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
-    finish_eta: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finish_eta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     provenance: Mapped[dict] = mapped_column(JSON, default=dict)
 
@@ -97,7 +97,7 @@ class PlanSegment(Base):
     segment_index: Mapped[int] = mapped_column(Integer)
     km: Mapped[float] = mapped_column(Float)
     target_speed_kmh: Mapped[float] = mapped_column(Float)
-    arrival_time: Mapped[datetime] = mapped_column(DateTime)
+    arrival_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     soc_p50: Mapped[float] = mapped_column(Float)
     soc_p10: Mapped[float] = mapped_column(Float)
@@ -115,7 +115,7 @@ class BacktestResult(Base):
     __tablename__ = "backtest_results"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
     race_year: Mapped[int] = mapped_column(Integer, default=2023)
     car_profile_hash: Mapped[str] = mapped_column(String(64))
     simulated_finish_hours: Mapped[float] = mapped_column(Float)
@@ -132,7 +132,7 @@ class TelemetryReading(Base):
     __tablename__ = "telemetry_readings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     km: Mapped[float] = mapped_column(Float, index=True)
     latitude: Mapped[float] = mapped_column(Float)
     longitude: Mapped[float] = mapped_column(Float)

@@ -6,6 +6,7 @@ Create Date: 2026-11-15
 
 import sqlalchemy as sa
 from alembic import op
+from geoalchemy2 import Geometry
 
 revision = "001"
 down_revision = None
@@ -14,8 +15,8 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Verifică/creează extensia PostGIS
-    op.execute("CREATE EXTENSION IF NOT EXISTS postgis;")
+    # Ensure PostGIS extension is available
+    op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
 
     # 1. Route segments
     op.create_table(
@@ -32,6 +33,8 @@ def upgrade() -> None:
         sa.Column("roughness_z0", sa.Float(), server_default="0.03", nullable=False),
         sa.Column("is_control_stop", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("control_stop_name", sa.String(length=100), nullable=True),
+        # Geometry column — matches the ORM model and what SQLAlchemy generates
+        sa.Column("geom", Geometry(geometry_type="POINT", srid=4326), nullable=True),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("segment_index"),
     )
@@ -41,8 +44,8 @@ def upgrade() -> None:
     op.create_table(
         "weather_forecasts",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column("issued_at", sa.DateTime(), nullable=False),
-        sa.Column("valid_time", sa.DateTime(), nullable=False),
+        sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("valid_time", sa.DateTime(timezone=True), nullable=False),
         sa.Column("km", sa.Float(), nullable=False),
         sa.Column("ghi_w_m2", sa.Float(), server_default="0.0", nullable=False),
         sa.Column("dni_w_m2", sa.Float(), server_default="0.0", nullable=False),
@@ -56,6 +59,7 @@ def upgrade() -> None:
         sa.Column("source", sa.String(length=50), server_default="open-meteo", nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index("ix_weather_forecasts_issued_at", "weather_forecasts", ["issued_at"])
     op.create_index("ix_weather_forecasts_valid_time", "weather_forecasts", ["valid_time"])
     op.create_index("ix_weather_forecasts_km", "weather_forecasts", ["km"])
 
@@ -63,18 +67,19 @@ def upgrade() -> None:
     op.create_table(
         "plans",
         sa.Column("id", sa.String(length=36), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("car_profile_hash", sa.String(length=64), nullable=False),
         sa.Column("start_km", sa.Float(), nullable=False),
-        sa.Column("start_time", sa.DateTime(), nullable=False),
+        sa.Column("start_time", sa.DateTime(timezone=True), nullable=False),
         sa.Column("start_soc", sa.Float(), nullable=False),
-        sa.Column("status", sa.String(length=20), server_default="completed", nullable=False),
+        sa.Column("status", sa.String(length=20), server_default="computing", nullable=False),
         sa.Column("safe_under_p10", sa.Boolean(), server_default="true", nullable=False),
         sa.Column("total_time_hours", sa.Float(), nullable=True),
-        sa.Column("finish_eta", sa.DateTime(), nullable=True),
+        sa.Column("finish_eta", sa.DateTime(timezone=True), nullable=True),
         sa.Column("provenance", sa.JSON(), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
+    op.create_index("ix_plans_created_at", "plans", ["created_at"])
 
     # 4. Plan segments
     op.create_table(
@@ -84,7 +89,7 @@ def upgrade() -> None:
         sa.Column("segment_index", sa.Integer(), nullable=False),
         sa.Column("km", sa.Float(), nullable=False),
         sa.Column("target_speed_kmh", sa.Float(), nullable=False),
-        sa.Column("arrival_time", sa.DateTime(), nullable=False),
+        sa.Column("arrival_time", sa.DateTime(timezone=True), nullable=False),
         sa.Column("soc_p50", sa.Float(), nullable=False),
         sa.Column("soc_p10", sa.Float(), nullable=False),
         sa.Column("soc_p90", sa.Float(), nullable=False),
@@ -99,7 +104,7 @@ def upgrade() -> None:
     op.create_table(
         "backtest_results",
         sa.Column("id", sa.String(length=36), nullable=False),
-        sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("race_year", sa.Integer(), nullable=False),
         sa.Column("car_profile_hash", sa.String(length=64), nullable=False),
         sa.Column("simulated_finish_hours", sa.Float(), nullable=False),
@@ -114,7 +119,7 @@ def upgrade() -> None:
     op.create_table(
         "telemetry_readings",
         sa.Column("id", sa.Integer(), autoincrement=True, nullable=False),
-        sa.Column("recorded_at", sa.DateTime(), nullable=False),
+        sa.Column("recorded_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("km", sa.Float(), nullable=False),
         sa.Column("latitude", sa.Float(), nullable=False),
         sa.Column("longitude", sa.Float(), nullable=False),
@@ -125,6 +130,7 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_telemetry_readings_recorded_at", "telemetry_readings", ["recorded_at"])
+    op.create_index("ix_telemetry_readings_km", "telemetry_readings", ["km"])
 
 
 def downgrade() -> None:
