@@ -109,3 +109,19 @@ def test_rejects_a_speed_above_the_car_maximum(car):
 def test_rejects_segments_without_the_needed_columns(car):
     with pytest.raises(ValueError):
         simulate_constant_speed(car, pd.DataFrame({"length_m": [1000.0]}), 80)
+
+
+@pytest.mark.parametrize("column", ["length_m", "grade", "headwind_ms"])
+def test_rejects_a_missing_value_instead_of_refilling_the_battery(car, column):
+    # One NaN used to give min(1.0, NaN) = 1.0: a full battery and a "finished" run.
+    segs = four_segments()
+    segs.loc[1, column] = float("nan")
+    with pytest.raises(ValueError, match="NaN"):
+        simulate_constant_speed(car, segs, 80, start_soc=0.5)
+
+
+def test_rejects_missing_sun_or_temperature(car):
+    with pytest.raises(ValueError, match="NaN"):
+        simulate_constant_speed(car, four_segments(), 80, ghi_w_m2=float("nan"))
+    with pytest.raises(ValueError, match="NaN"):
+        simulate_constant_speed(car, four_segments(), 80, temp_c=float("nan"))

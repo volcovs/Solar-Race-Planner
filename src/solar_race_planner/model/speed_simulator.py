@@ -53,6 +53,14 @@ def simulate_constant_speed(
     missing = [c for c in SEGMENT_COLUMNS if c not in segments.columns]
     if missing:
         raise ValueError(f"segments is missing columns: {missing}")
+    # A missing value (NaN) must not slip through: min(1.0, NaN) is 1.0 and NaN < min_soc is False,
+    # so one NaN would refill the battery and the run would count as finished. The caller decides
+    # what a gap means (e.g. fill missing wind with 0) before calling.
+    gaps = [c for c in SEGMENT_COLUMNS if segments[c].isna().any()]
+    if gaps:
+        raise ValueError(f"segments has missing values (NaN) in: {gaps}")
+    if pd.isna(ghi_w_m2) or pd.isna(temp_c):
+        raise ValueError("ghi_w_m2 and temp_c must not be NaN")
     if not 0 < speed_kmh <= car.max_speed_kmh:
         raise ValueError(f"speed {speed_kmh} km/h is outside 0 .. {car.max_speed_kmh} km/h")
     if not car.battery.min_soc <= start_soc <= 1:
