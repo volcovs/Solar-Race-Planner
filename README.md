@@ -27,7 +27,29 @@ Build the data (network required; outputs go to `data/`, which is git-ignored):
 
 ```bash
 python -m solar_race_planner.ingest.route      # race route from OpenStreetMap → data/route/route.parquet
-python -m solar_race_planner.ingest.segments   # 100 m segments and control stops → data/route/segments.parquet, control_stops.parquet
+python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, speed limits, towns → data/route/segments.parquet, control_stops.parquet
+python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
+```
+
+Score the baseline forecasts on the reference race (needs the `model` extra and
+`data/reference/telemetry.parquet`; `--car` is the car that drove it):
+
+```bash
+python -m solar_race_planner.evaluate.baselines --car <car.yaml>   # → data/evaluation/baselines.parquet
+```
+
+Train the daily GHI bias correction on the station data (needs the `model` extra):
+
+```bash
+python -m solar_race_planner.ingest.previous_runs   # past forecasts at the stations → data/forecasts/stations/
+python -m solar_race_planner.correct.ghi_bias       # → data/models/ghi_bias.*, data/evaluation/ghi_bias*
+python -m solar_race_planner.correct.model_weights  # per-lead weights for the weather models → data/models/model_weights.json
+```
+
+Tune the live nowcast blend on the reference race (needs the telemetry and the historical forecasts):
+
+```bash
+python -m solar_race_planner.correct.nowcast --car <car.yaml>   # → data/models/nowcast.json, data/evaluation/nowcast.parquet
 ```
 
 Run (two terminals, with the venv active for the API):
@@ -107,6 +129,8 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |
+| [docs/test-plan.md](docs/test-plan.md) | Locked test days and how models are scored |
+| [docs/model-card.md](docs/model-card.md) | What each model predicts, is trained on, its error and limits |
 | [docs/deployment.md](docs/deployment.md) | Hosting on Northflank |
 | [docs/bwsc-facts.md](docs/bwsc-facts.md) | The competition |
 

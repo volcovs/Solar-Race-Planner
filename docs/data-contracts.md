@@ -27,7 +27,7 @@ The race route as one line, built from OpenStreetMap by
 `data/route/raw/overpass.json` caches the Overpass response with its query; delete it
 or pass `--refresh` to download again.
 
-## `data/route/segments.parquet` (v2)
+## `data/route/segments.parquet` (v3)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
 `python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
@@ -44,8 +44,13 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `heading_deg` | float64 | degrees, 0–360 | Compass bearing of travel from the segment's start to its end (0 = north, 90 = east); the direction the car drives, which wind angles (MOD-03) use |
 | `control_stop` | bool | | The segment holds a control stop (DAT-03) |
 | `control_stop_name` | string, null | | That stop's name; null elsewhere |
+| `speed_limit_kmh` | float64 | km/h | Legal limit (DAT-06): the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
+| `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
+| `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
+| `town_name` | string, null | | That place's name; null elsewhere |
 
-v2 added `control_stop` and `control_stop_name`. The command refuses a route line that doesn't
+v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
+`in_town` and `town_name`. The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
@@ -67,6 +72,93 @@ the race config (`configs/race.*.yaml`), not here.
 | `km_source` | string | | `snapped`: the config gives coordinates, snapped to the nearest point on the route (of two near-equal passes, the one nearer the official km). `interpolated`: no coordinates (a stop on the highway), so the official km corrected by the stops around it |
 | `segment_id` | int32 | | The segment it is on |
 
+
+## `data/stations/stations.parquet` (v1)
+
+Bureau of Meteorology (BoM) stations with daily global solar exposure along the route, built by
+`python -m solar_race_planner.ingest.stations` (DAT-10). One row per station, in route order: the
+stations pinned in the race config (`stations.ids`), each within `stations.max_off_route_km` of the
+route. Without `ids`, the command suggests at most one per `stations.spacing_km` of route, the one
+nearest the road, whose record covers the reference race window (`reference_race`).
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | BoM station number (Climate Data Online pads it to 6 digits) |
+| `name` | string | | As in BoM's station list |
+| `lat`, `lon` | float64 | degrees, EPSG:4326 | The station |
+| `route_km` | float64 | km | Route km of the nearest point on the route (to ~50 m) |
+| `off_route_km` | float64 | km | Geodesic distance from that point |
+
+## `data/stations/solar.parquet` (v1)
+
+Daily global solar exposure at those stations for the reference race window, read from the
+Climate Data Online files (product IDCJAC0016) saved by hand in `data/stations/raw/`, as .zip files
+or unpacked folders (BoM blocks
+automated downloads; the command lists the stations still missing). One row per
+`(station_id, date)` with a value; days without one are left out.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | As in `stations.parquet` |
+| `date` | date | local day | The day the total covers, midnight to midnight local time (not UTC) |
+| `exposure_mj_m2` | float64 | MJ/m² | Total global solar exposure on a horizontal surface that day |
+| `source` | string | | `bom_satellite_daily` |
+
+**Notes:**
+- **Satellite, not a ground instrument:** BoM derives this value from satellite images; the
+  station only gives the place. It is an independent check on the forecast, not a measurement
+  at the site.
+- **Daily totals only:** MJ/m² per day is not irradiance (W/m²). Compare it with the forecast's
+  irradiance summed over the same local day (1 MJ/m² = 1e6 J/m²; W/m² × seconds = J/m²), never
+  hour by hour.
+- **Terms:** acknowledge "© Commonwealth of Australia, Bureau of Meteorology". BoM's terms forbid
+  reproducing, modifying or supplying the data without written permission, so the files stay in
+  `data/` (git-ignored); see `docs/bwsc-facts.md`.
+
+## API: `GET /plan` and `GET /forecast` (draft)
+
+What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
+both from `frontend/src/mocks/` with made-up numbers; build it with `VITE_API_MOCK=false` to
+call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+
+JSON with one array per quantity ("columns"), all the same length and ordered by km. Times
+are ISO 8601 UTC strings.
+
+`/plan`: the latest plan.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `plan_id`, `created_at` | string | Which plan, and when it was made |
+| `timezone` | string | IANA zone of the race (e.g. `Australia/Darwin`), for local clock times |
+| `min_soc` | number | The car's battery floor (0–1), from its profile; the UI warns where `soc_p10` falls below it |
+| `stops` | `{kind, name, km}[]` | The start, control stops and finish the plan was made for, in race order (`kind`: `start`, `control_stop` or `finish`) |
+| `days` | `{day, start_km, end_km}[]` | Where each race day starts and ends |
+| `km` | number[] | Samples along the route, finer than 1 km |
+| `time_utc` | string[] | Planned time at each km |
+| `speed_kmh` | number[] | Target speed |
+| `soc`, `soc_p10`, `soc_p90` | number[] | Planned battery state of charge (0–1) and its P10/P90 band |
+
+`/forecast`: the weather along the route at the planned arrival times (WX-06).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `model`, `issue_time_utc` | string | Which forecast |
+| `km` | number[] | Samples along the route |
+| `ghi_w_m2` | number[] | Global horizontal irradiance, W/m² |
+| `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
+
+## API: `POST /replan` (draft)
+
+The re-plan screen (FE-06) sends where the car is now; BE-05 answers with a new plan from
+there to the finish, in the `/plan` shape above. Its first stop is the re-plan point (`kind`
+`start`), followed by the stops still ahead. Mocked like the others until BE-05 exists.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `km` | number | The car's position, km from the start line |
+| `time_utc` | string | When it was there, ISO 8601 UTC (the page asks for local race time and converts) |
+| `soc` | number | Battery state of charge then, 0–1 |
+| `car` | object | The car profile, as in `configs/car.reference.yaml` (see below) |
 ## `data/forecasts/forecast.parquet` (v1)
 
 Multi-point weather forecast sampled along the route from the Open-Meteo Forecast API
@@ -101,167 +193,128 @@ Multi-point weather forecast sampled along the route from the Open-Meteo Forecas
   default TTL 30 min (`cache_ttl_seconds=1800`). Use `use_cache=False` or delete the folder
   to force a fresh fetch.
 
----
+## `data/evaluation/baselines.parquet` (v1)
 
-# Part 2: Relational Database Schema (PostgreSQL + PostGIS)
+Baseline array-power forecasts for the reference race, written by
+`python -m solar_race_planner.evaluate.baselines` (AI-01) from `data/reference/telemetry.parquet`
+(DAT-08), `data/route/segments.parquet` and, if present, `data/forecasts/historical/*.parquet`
+(WX-05). One row per issue time (every 30 min on the telemetry clock) and lead time (30, 60, 180,
+360 min), kept only where the telemetry has a measurement at the valid time. Each baseline uses only
+what was known at the issue time; the car's position at the valid time comes from the telemetry.
 
-## 1. Route segments (`route_segments`)
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `issue_time_utc` | timestamp (UTC) | | When the forecast is made |
+| `lead_minutes` | int | min | How far ahead |
+| `time_utc` | timestamp (UTC) | | Valid time: `issue_time_utc` + `lead_minutes` |
+| `km` | float64 | km | Where the car was at the valid time |
+| `observed_w` | float64 | W | Measured array power at the valid time |
+| `include` | bool | | Counts in array-power metrics: driving (≥ 5 km/h) and the sun above the horizon |
+| `persistence_w` | float64 | W | Mean measured array power over the hour before the issue time |
+| `clear_sky_w` | float64 | W | pvlib Ineichen clear-sky GHI at the car's position, through the energy model's array power (MOD-02) at 25 °C |
+| `forecast_w` | float64, null | W | Open-Meteo GHI and temperature from the latest run issued by the issue time, at the nearest forecast point, through the same array power; only when historical forecasts exist; null where no run covers the valid time |
 
-| Column | Type | Description |
-|---|---|---|
-| `segment_index` | `int` (unique) | Index from 0 to ~30,000 (100 m steps) |
-| `km` | `float` | Distance from start line in Darwin (e.g. 0.0, 0.1, ...) |
-| `latitude` | `float` | WGS84 latitude |
-| `longitude` | `float` | WGS84 longitude |
-| `elevation_m` | `float` | Altitude above sea level in metres (Copernicus DEM) |
-| `slope_pct` | `float` | Incline / grade percentage |
-| `heading_deg` | `float` | Bearing / heading in degrees (0–360) for wind angle |
-| `speed_limit_kmh` | `float` | Local road speed limit (km/h) |
-| `roughness_z0` | `float` | Surface roughness length in metres (ESA WorldCover 10m) |
-| `is_control_stop` | `bool` | True if this segment is one of the 9 mandatory control stops |
-| `control_stop_name` | `str?` | Name of the stop (Katherine, Alice Springs, etc.) |
-| `geom` | `Geometry(Point, 4326)?` | PostGIS spatial geometry point |
+The forecast baseline needs a `km` column in the historical forecast files (each point's route km,
+WX-02) to match points to the car. It scores one weather model at a time (`--model` picks one when the
+files hold several); rows repeated across files count once. Array power uses the `--car` profile,
+which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py`) compare models only on rows
+where every model has a value: the command scores persistence and clear sky on every daylight
+driving row, then all three on the rows the forecast covers.
 
----
+## `data/forecasts/stations/previous_runs.parquet` (v1)
 
-## 2. Weather forecasts (`weather_forecasts`)
+Past forecasts at the BoM stations over the reference window, from the Open-Meteo Previous Runs API,
+built by `python -m solar_race_planner.ingest.previous_runs` (AI-02). One row per
+`(station_id, time_utc, model, lead_days)`; hours a run did not cover are left out. The raw response
+is cached in `data/forecasts/stations/raw/` (pass `--refresh` to download again).
 
-| Column | Type | Description |
-|---|---|---|
-| `issued_at` | `datetime` | When the forecast was published/fetched (UTC) |
-| `valid_time` | `datetime` | Target arrival / valid time (UTC) |
-| `km` | `float` | Route marker distance (km) |
-| `ghi_w_m2` | `float` | Global Horizontal Irradiance ($W/m^2$) |
-| `dni_w_m2` | `float` | Direct Normal Irradiance ($W/m^2$) |
-| `dhi_w_m2` | `float` | Diffuse Horizontal Irradiance ($W/m^2$) |
-| `wind_speed_ms` | `float` | Wind speed at surface ($m/s$) |
-| `wind_dir_deg` | `float` | Wind direction in degrees |
-| `temp_c` | `float` | Ambient temperature in Celsius |
-| `ghi_p10` | `float` | 10th percentile (pessimistic) GHI |
-| `ghi_p50` | `float` | 50th percentile (median) GHI |
-| `ghi_p90` | `float` | 90th percentile (optimistic) GHI |
-| `source` | `str` | Forecast provider or model (e.g. `open-meteo`, `ecmwf`) |
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id` | int32 | | As in `stations.parquet` |
+| `time_utc` | timestamp (UTC) | | End of the hour |
+| `step_minutes` | int | min | `60` |
+| `model` | string | | Open-Meteo model: `ecmwf_ifs025`, `gfs_seamless` or `icon_seamless` (ACCESS-G keeps no previous runs) |
+| `lead_days` | int8 | days | The value from the run made this many days earlier (`previous_dayN`), 1–3 |
+| `shortwave_radiation` | float | W/m² | GHI, mean over the preceding hour |
+| `cloud_cover` | float | % | Total cloud cover |
 
----
+## `data/models/ghi_bias.txt` and `.json` (v1)
 
-## 3. Speed & Energy Plans (`plans` & `plan_segments`)
+The daily GHI bias correction (AI-02), built by `python -m solar_race_planner.correct.ghi_bias`. The
+`.txt` is a LightGBM model (load with `lightgbm.Booster(model_file=...)`) that predicts
+`correction_mj_m2` = BoM station total − forecast total for a local day, in MJ/m². The `.json` records
+its `features` in order, the weather `models` in category order, `params`, the `locked_days` and
+`buffer_days` it never saw, its `train_days` and `rows`, its `inputs`, `built_at` (UTC) and
+`git_sha` (`-dirty` when run with uncommitted changes).
 
-### `plans`
-| Column | Type | Description |
-|---|---|---|
-| `id` | `uuid` | Plan identifier |
-| `created_at` | `datetime` | Generation timestamp (UTC) |
-| `car_profile_hash` | `str` | SHA-256 hash of the car configuration YAML |
-| `start_km` | `float` | Starting position (0.0 for full race, $>0$ for re-plan) |
-| `start_time` | `datetime` | Start departure time (UTC) |
-| `start_soc` | `float` | Battery State of Charge at start (0.0 to 1.0) |
-| `status` | `str` | Execution status (`completed`, `computing`, `failed`) |
-| `safe_under_p10` | `bool` | True if car completes without depleting battery below buffer on P10 |
-| `total_time_hours` | `float?` | Simulated total elapsed driving time |
-| `finish_eta` | `datetime?` | Estimated time of arrival at finish line (Adelaide) |
-| `provenance` | `json` | Metadata trace: git commit, forecast timestamp, parameters |
+## `data/evaluation/ghi_bias.parquet` (v1)
 
-### `plan_segments`
-| Column | Type | Description |
-|---|---|---|
-| `plan_id` | `uuid` (FK) | Reference to parent plan |
-| `segment_index` | `int` | Segment order index |
-| `km` | `float` | Distance marker (km) |
-| `target_speed_kmh` | `float` | Optimal recommended target speed (km/h) |
-| `arrival_time` | `datetime` | Simulated arrival timestamp (UTC) |
-| `soc_p50` | `float` | Estimated SoC under median forecast (0.0–1.0) |
-| `soc_p10` | `float` | Estimated SoC under pessimistic forecast |
-| `soc_p90` | `float` | Estimated SoC under optimistic forecast |
-| `solar_power_w` | `float` | Generated solar array power ($W$) |
-| `motor_power_w` | `float` | Consumed traction motor power ($W$) |
+Written with the model: one row per training `(station_id, date, model, lead_days)`, plus the locked
+days only when run with `--open-locked`.
 
----
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `station_id`, `model`, `lead_days` | | | As above |
+| `date` | timestamp | local day | The day of the station total (race timezone, `reference_race.timezone`; a day when the clocks change has 23 or 25 hours) |
+| `forecast_mj_m2` | float64 | MJ/m² | Forecast GHI summed over the local day (whole days only) |
+| `cloud_cover_pct` | float64 | % | Mean forecast cloud cover while the forecast sun is up |
+| `clear_sky_mj_m2` | float64 | MJ/m² | pvlib Ineichen clear-sky total at the station (AI-01 clear-sky baseline) |
+| `noon_elevation_deg` | float64 | degrees | Highest sun elevation that day |
+| `measured_mj_m2` | float64 | MJ/m² | BoM station total |
+| `persistence_mj_m2` | float64, null | MJ/m² | The station's total `lead_days` + 1 days earlier, the last full day before the run (AI-01 persistence baseline) |
+| `correction_mj_m2` | float64 | MJ/m² | `measured_mj_m2` − `forecast_mj_m2`, the target |
+| `split` | string | | `train` or `locked` |
+| `corrected_mj_m2` | float64 | MJ/m² | Forecast plus the predicted correction: out-of-fold (5 contiguous blocks of days, each predicted by a model that saw neither it nor the day either side) for `train`, the final model for `locked` |
 
-## 4. Backtest results (`backtest_results`)
+`data/evaluation/ghi_bias_importance.csv` lists each feature's `gain` and `splits` in the final model.
 
-| Column | Type | Description |
-|---|---|---|
-| `id` | `uuid` | Run identifier |
-| `created_at` | `datetime` | Run timestamp (UTC) |
-| `race_year` | `int` | Historical race year (e.g. 2023) |
-| `car_profile_hash` | `str` | Car configuration hash |
-| `simulated_finish_hours` | `float` | Strategy finishing time |
-| `actual_finish_hours` | `float` | Real historical finishing time |
-| `delta_hours` | `float` | Simulated minus actual time |
-| `provenance` | `json` | Reproducibility metadata |
-| `metrics` | `json` | Detailed performance metrics |
+## `data/models/model_weights.json` (v1)
 
----
-
-## 5. Live telemetry (`telemetry_readings`)
-
-| Column | Type | Description |
-|---|---|---|
-| `id` | `int` | Autoincrement PK |
-| `recorded_at` | `datetime` | Timestamp of telemetry packet |
-| `km` | `float` | Car location on route |
-| `latitude` | `float` | GPS latitude |
-| `longitude` | `float` | GPS longitude |
-| `speed_kmh` | `float` | Actual car speed |
-| `battery_soc` | `float` | Real measured State of Charge |
-| `array_power_w` | `float` | Real measured PV generation |
-| `motor_power_w` | `float` | Real motor power draw |
-
----
-
-# Part 3: API Contracts (Client ⇄ Backend)
-
-## API: `GET /plan` and `GET /forecast` (draft)
-
-What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
-both from `frontend/src/mocks/` with made-up numbers; build it with `VITE_API_MOCK=false` to
-call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
-
-JSON with one array per quantity ("columns"), all the same length and ordered by km. Times
-are ISO 8601 UTC strings.
-
-`/plan`: the latest plan.
+Per-lead weights for the weather models' daily GHI at the BoM stations (AI-04), learned by
+`python -m solar_race_planner.correct.model_weights` from the same files as the bias model. For each
+lead day the weights are ≥ 0 and sum to 1 (constrained least squares), so they mix the models without
+rescaling them. Keep them only if they beat the best single model on the locked days.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `plan_id`, `created_at` | string | Which plan, and when it was made |
-| `timezone` | string | IANA zone of the race (e.g. `Australia/Darwin`), for local clock times |
-| `min_soc` | number | The car's battery floor (0–1), from its profile; the UI warns where `soc_p10` falls below it |
-| `stops` | `{kind, name, km}[]` | The start, control stops and finish the plan was made for, in race order (`kind`: `start`, `control_stop` or `finish`) |
-| `days` | `{day, start_km, end_km}[]` | Where each race day starts and ends |
-| `km` | number[] | Samples along the route |
-| `speed_kmh` | number[] | Target speed at each sample (km/h) |
-| `time_utc` | string[] | Arrival time at each sample |
-| `soc_p50` | number[] | Expected battery state of charge (0–1) |
-| `soc_p10` | number[] | Pessimistic forecast (10th percentile solar) |
-| `soc_p90` | number[] | Optimistic forecast (90th percentile solar) |
-| `solar_power_w` | number[] | PV generation at that speed and time |
-| `motor_power_w` | number[] | Motor draw at that speed, against wind and slope |
+| `models` | string[] | The models mixed (Open-Meteo names); ACCESS-G keeps no previous runs, so it is not one |
+| `leads` | `{lead_days: {weights: {model: number}, best_single: string}}` | Weights per lead day, and the single model with the lowest RMSE on the training days |
+| `cv_rmse` | `{column: MJ/m²}` | Cross-validated RMSE of the weighted mix, the best single model and the plain mean |
+| `locked_days`, `buffer_days`, `train_days` | | Days never used, and the training span |
+| `inputs`, `built_at`, `git_sha` | | What produced it |
 
-`/forecast`: what the weather model predicts along the route for this plan. Samples match `/plan`.
+`data/evaluation/model_weights.parquet` has one row per training `(station_id, date, lead_days)`
+(plus the locked days with `--open-locked`): each model's daily forecast total in MJ/m² under its
+model name, `measured_mj_m2`, `split`, and the out-of-fold `weighted_mj_m2`, `best_single_mj_m2` and
+`equal_mj_m2` (the plain mean of the models).
 
-| Field | Type | Meaning |
-|---|---|---|
-| `issued_at` | string | Model run time |
-| `km` | number[] | Matching `/plan.km` |
-| `ghi_w_m2` | number[] | Global horizontal irradiance |
-| `dni_w_m2` | number[] | Direct normal irradiance |
-| `dhi_w_m2` | number[] | Diffuse horizontal irradiance |
-| `wind_speed_ms` | number[] | Surface wind speed |
-| `wind_dir_deg` | number[] | Wind direction (degrees, from) |
-| `temp_c` | number[] | Air temperature |
+## `data/models/nowcast.json` (v1)
 
-## API: `POST /replan` (draft)
-
-The re-plan page (FE-06) sends where the car actually is; BE-04 returns a fresh `/plan`. The
-page lets the user inspect the differences before accepting.
+The live nowcast blend (AI-03), tuned by `python -m solar_race_planner.correct.nowcast`. For a lead
+time L up to `horizon_minutes`, the forecast irradiance (or array power) becomes
+`forecast × (1 − w) + clearness × clear sky × w` with `w = exp(−L / tau_minutes)`; beyond it, the
+forecast alone. Clearness is the car's measured ÷ modelled clear-sky array power, a rolling median
+over `window`, counted only while driving with the sun at or above `min_elevation_deg`, clipped to
+`[0, max_clearness]`; where it is unknown, the forecast is kept.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `km` | number | Current distance marker (km) |
-| `time_utc` | string | When it was there, ISO 8601 UTC (the page asks for local race time and converts) |
-| `soc` | number | Battery state of charge then, 0–1 |
-| `car` | object | The car profile, as in `configs/car.reference.yaml` (see below) |
+| `tau_minutes` | number, null | The decay constant chosen; null means hold the clearness for the whole horizon |
+| `horizon_minutes`, `window`, `min_elevation_deg`, `max_clearness` | | As above (120, `15min`, 10, 1.2) |
+| `rmse_by_tau` | `{tau: W}` | Array-power RMSE of each τ tried, on the exploring days |
+| `exploring_days`, `locked_days` | string[] | Local race days tuned on, and the days never used (docs/test-plan.md) |
+| `inputs`, `built_at`, `git_sha` | | What produced it |
+
+## `data/evaluation/nowcast.parquet` (v1)
+
+The `data/evaluation/baselines.parquet` columns for daylight driving rows, issued every 15 min at
+leads of 15, 30, 60, 90 and 120 min, plus:
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `clearness` | float64, null | | Clearness known at the issue time |
+| `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
+| `nowcast_w` | float64 | W | The blend with the chosen τ |
 
 ## API: `POST /scenarios` (draft)
 
