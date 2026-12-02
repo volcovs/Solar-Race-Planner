@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 import time
+import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -9,12 +10,35 @@ from pathlib import Path
 from typing import Any, Literal, Self
 
 import httpx
+import numpy as np
 import pandas as pd
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+OPEN_METEO_METADATA_BASE_URL = "https://api.open-meteo.com/data"
 MAX_REQUESTS = 5
 RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 DEFAULT_CACHE_DIR = Path(__file__).resolve().parents[3] / "data" / "forecasts" / "raw"
+
+DEFAULT_MODELS: tuple[str, ...] = (
+    "ecmwf_ifs",
+    "gfs_seamless",
+    "icon_seamless",
+    "ukmo_seamless",
+)
+
+# Retired models that no longer produce forecasts in Open-Meteo.
+RETIRED_MODELS: dict[str, str] = {
+    "bom_access_global": "2025-06-26",
+}
+
+# Mapping from Open-Meteo seamless/model IDs to their primary static metadata domain.
+MODEL_METADATA_DOMAINS: dict[str, str] = {
+    "ecmwf_ifs": "ecmwf_ifs",
+    "ecmwf_ifs025": "ecmwf_ifs025",
+    "gfs_seamless": "ncep_gfs013",
+    "icon_seamless": "dwd_icon",
+    "ukmo_seamless": "ukmo_global_deterministic_10km",
+}
 
 WEATHER_VARIABLES: tuple[str, ...] = (
     "shortwave_radiation",
@@ -33,6 +57,7 @@ OUTPUT_COLUMNS: tuple[str, ...] = (
     "step_minutes",
     *WEATHER_VARIABLES,
     "model",
+    "model_run_utc",
     "issue_time_utc",
     "request_url",
 )
@@ -48,14 +73,16 @@ class RoutePoint:
 
 
 class OpenMeteoClient:
-    """Batched, cached Open-Meteo Forecast API client with retry and back-off."""
+    """Batched, cached, multi-model Open-Meteo Forecast API client with retry and rate pacing."""
 
     def __init__(
         self,
         base_url: str = OPEN_METEO_FORECAST_URL,
+        metadata_base_url: str = OPEN_METEO_METADATA_BASE_URL,
         cache_dir: Path | None = DEFAULT_CACHE_DIR,
         cache_ttl_seconds: float | None = 1800.0,  # 30 minutes
         max_requests: int = MAX_REQUESTS,
+        max_weight_per_minute: float | None = 500.0,
         max_retries: int = 4,
         backoff_base_seconds: float = 1.0,
         max_retry_delay_seconds: float = 60.0,
@@ -64,10 +91,15 @@ class OpenMeteoClient:
         sleep_fn: Callable[[float], None] = time.sleep,
         now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
+        if max_weight_per_minute is not None and max_weight_per_minute <= 0:
+            raise ValueError("max_weight_per_minute must be positive")
+
         self.base_url = base_url
+        self.metadata_base_url = metadata_base_url.rstrip("/")
         self.cache_dir = cache_dir
         self.cache_ttl_seconds = cache_ttl_seconds
         self.max_requests = max_requests
+        self.max_weight_per_minute = max_weight_per_minute
         self.max_retries = max_retries
         self.backoff_base_seconds = backoff_base_seconds
         self.max_retry_delay_seconds = max_retry_delay_seconds
@@ -90,62 +122,159 @@ class OpenMeteoClient:
         self,
         points: Sequence[RoutePoint],
         *,
+        models: Sequence[str] = DEFAULT_MODELS,
         resolution: Resolution = "hourly",
-        model: str = "best_match",
         forecast_days: int = 7,
         use_cache: bool = True,
     ) -> pd.DataFrame:
-        """Fetch weather forecasts for route points in at most `max_requests` HTTP calls.
+        """Fetch multi-model weather forecasts for route points in at most `max_requests` HTTP calls.
 
         Units: irradiance W/m², wind speed and gusts m/s (always requested as such),
         wind direction degrees, temperature °C, cloud cover %.
 
         Irradiance values (GHI, DNI, DHI) are averages over the preceding `step_minutes`
-        interval, not instantaneous.
-
-        `resolution="minutely_15"` is native only in Europe and North America; elsewhere
-        (e.g. Australia) Open-Meteo interpolates it from hourly data, so prefer "hourly".
-
-        `issue_time_utc` is when the batch was fetched (or cached), not the model run time.
-        `model` is the model requested, not necessarily the one `best_match` resolved to.
+        interval, not instantaneous. Missing variables for a model (e.g. DNI on UKMO) are
+        represented as NaN (never 0) and emit a UserWarning.
         """
         if resolution not in ("hourly", "minutely_15"):
             raise ValueError(f"Unsupported resolution: {resolution!r}")
 
+        validated_models = self._validate_models(models)
+
         if not points:
             return pd.DataFrame(columns=list(OUTPUT_COLUMNS))
+
+        fresh_run_times: dict[str, pd.Timestamp | None] | None = None
+
+        def get_fresh_run_times() -> dict[str, pd.Timestamp | None]:
+            nonlocal fresh_run_times
+            if fresh_run_times is None:
+                fresh_run_times = self._fetch_model_run_times(validated_models)
+            return fresh_run_times
 
         # Split N points across at most `max_requests` batches to stay within
         # fair-use limits and avoid overly long query strings.
         batch_size = max(60, math.ceil(len(points) / self.max_requests))
         batches = [points[i : i + batch_size] for i in range(0, len(points), batch_size)]
 
-        frames = [
-            self._fetch_batch(
+        frames: list[pd.DataFrame] = []
+        empty_models: set[str] = set()
+        partial_missing: dict[str, list[str]] = {}
+        pending_pacing_delay = 0.0
+
+        for batch in batches:
+            df_batch, fetched_from_network, batch_empty, batch_partial = self._fetch_batch(
                 batch=batch,
+                models=validated_models,
+                get_run_times=get_fresh_run_times,
                 resolution=resolution,
-                model=model,
                 forecast_days=forecast_days,
                 use_cache=use_cache,
+                pacing_delay_before_fetch=pending_pacing_delay,
             )
-            for batch in batches
-        ]
+            frames.append(df_batch)
+            empty_models.update(batch_empty)
+            for model_name, missing_vars in batch_partial.items():
+                if model_name not in partial_missing:
+                    partial_missing[model_name] = missing_vars
+
+            if fetched_from_network and self.max_weight_per_minute is not None:
+                weight = self._estimate_batch_weight(
+                    n_points=len(batch),
+                    n_models=len(validated_models),
+                    forecast_days=forecast_days,
+                    resolution=resolution,
+                )
+                pending_pacing_delay = 60.0 * (weight / self.max_weight_per_minute)
+
+        for model_name in validated_models:
+            if model_name in empty_models:
+                warnings.warn(
+                    f"Model {model_name!r} returned no weather data; rows contain NaN values.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            elif model_name in partial_missing:
+                missing_str = ", ".join(partial_missing[model_name])
+                warnings.warn(
+                    f"Model {model_name!r} is missing variable(s): {missing_str}; filled with NaN.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+
         return pd.concat(frames, ignore_index=True)
+
+    @staticmethod
+    def _validate_models(models: Sequence[str]) -> list[str]:
+        if isinstance(models, str):
+            raise TypeError("`models` must be a sequence of model names, not a string")
+
+        deduped = list(dict.fromkeys(models))
+        if not deduped:
+            raise ValueError("At least one weather model must be specified")
+
+        for model_name in deduped:
+            if model_name in RETIRED_MODELS:
+                retired_date = RETIRED_MODELS[model_name]
+                raise ValueError(
+                    f"Model {model_name!r} was retired on {retired_date} and no longer produces forecasts."
+                )
+        return deduped
+
+    @staticmethod
+    def _estimate_batch_weight(
+        *,
+        n_points: int,
+        n_models: int,
+        forecast_days: int,
+        resolution: Resolution,
+    ) -> float:
+        var_factor = max(1.0, len(WEATHER_VARIABLES) / 10.0)
+        day_factor = forecast_days / 7.0
+        res_factor = 4.0 if resolution == "minutely_15" else 1.0
+        return n_points * n_models * day_factor * var_factor * res_factor
+
+    def _fetch_model_run_times(self, models: Sequence[str]) -> dict[str, pd.Timestamp | None]:
+        """Fetch each model's latest run initialization timestamp from Open-Meteo metadata."""
+        run_times: dict[str, pd.Timestamp | None] = {}
+        for model_name in models:
+            if model_name == "best_match":
+                run_times[model_name] = None
+                continue
+
+            domain = MODEL_METADATA_DOMAINS.get(model_name, model_name)
+            meta_url = f"{self.metadata_base_url}/{domain}/static/meta.json"
+            request = self._client.build_request("GET", meta_url)
+            try:
+                response = self._send_with_retry(request)
+                payload = response.json()
+                init_epoch = int(payload["last_run_initialisation_time"])
+                run_times[model_name] = pd.Timestamp(init_epoch, unit="s", tz="UTC").as_unit("s")
+            except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+                warnings.warn(
+                    f"Could not fetch run metadata for model {model_name!r}: {exc}",
+                    UserWarning,
+                    stacklevel=5,
+                )
+                run_times[model_name] = None
+        return run_times
 
     def _fetch_batch(
         self,
         *,
         batch: Sequence[RoutePoint],
+        models: Sequence[str],
+        get_run_times: Callable[[], dict[str, pd.Timestamp | None]],
         resolution: Resolution,
-        model: str,
         forecast_days: int,
         use_cache: bool,
-    ) -> pd.DataFrame:
+        pacing_delay_before_fetch: float,
+    ) -> tuple[pd.DataFrame, bool, set[str], dict[str, list[str]]]:
         params = {
             "latitude": ",".join(f"{p.lat:.5f}" for p in batch),
             "longitude": ",".join(f"{p.lon:.5f}" for p in batch),
             resolution: ",".join(WEATHER_VARIABLES),
-            "models": model,
+            "models": ",".join(models),
             "forecast_days": str(forecast_days),
             "timezone": "UTC",
             "wind_speed_unit": "ms",
@@ -153,59 +282,90 @@ class OpenMeteoClient:
         request = self._client.build_request("GET", self.base_url, params=params)
         request_url = str(request.url)
 
-        payload, issue_time_utc = self._get_or_fetch_payload(
+        payload, issue_time_utc, model_run_times, fetched_from_network = self._get_or_fetch_payload(
             request=request,
             request_url=request_url,
+            models=models,
+            get_run_times=get_run_times,
             use_cache=use_cache,
+            pacing_delay_before_fetch=pacing_delay_before_fetch,
         )
-        return self._parse_batch_payload(
+        df_batch, empty_models, partial_missing = self._parse_batch_payload(
             batch=batch,
             payload=payload,
+            models=models,
+            model_run_times=model_run_times,
             resolution=resolution,
-            model=model,
             issue_time_utc=issue_time_utc,
             request_url=request_url,
         )
+        return df_batch, fetched_from_network, empty_models, partial_missing
 
     def _get_or_fetch_payload(
         self,
         *,
         request: httpx.Request,
         request_url: str,
+        models: Sequence[str],
+        get_run_times: Callable[[], dict[str, pd.Timestamp | None]],
         use_cache: bool,
-    ) -> tuple[Any, pd.Timestamp]:
+        pacing_delay_before_fetch: float = 0.0,
+    ) -> tuple[Any, pd.Timestamp, dict[str, pd.Timestamp | None], bool]:
         cache_file = self._cache_path(request_url)
         now_utc = pd.Timestamp(self._now()).tz_convert("UTC").floor("s").as_unit("s")
 
         if use_cache and cache_file is not None:
-            cached = self._read_cache(cache_file, now_utc)
+            cached = self._read_cache(cache_file, now_utc, models)
             if cached is not None:
-                return cached
+                return cached[0], cached[1], cached[2], False
+
+        if pacing_delay_before_fetch > 0:
+            self._sleep(pacing_delay_before_fetch)
 
         response = self._send_with_retry(request)
         payload = response.json()
+        model_run_times = get_run_times()
 
         if cache_file is not None:
-            self._write_cache(cache_file, request_url, payload, now_utc)
-        return payload, now_utc
+            self._write_cache(cache_file, request_url, payload, now_utc, model_run_times)
+        return payload, now_utc, model_run_times, True
 
-    def _read_cache(self, cache_file: Path, now_utc: pd.Timestamp) -> tuple[Any, pd.Timestamp] | None:
-        """Return (payload, issue_time) if the cache entry is valid and fresh, else None."""
+    def _read_cache(
+        self,
+        cache_file: Path,
+        now_utc: pd.Timestamp,
+        models: Sequence[str],
+    ) -> tuple[Any, pd.Timestamp, dict[str, pd.Timestamp | None]] | None:
+        """Return (payload, issue_time, model_run_times) if valid and fresh, else None."""
         try:
             cached = json.loads(cache_file.read_text(encoding="utf-8"))
             cached_time = pd.Timestamp(cached["issue_time_utc"]).tz_convert("UTC").as_unit("s")
             payload = cached["payload"]
+            raw_run_times = cached["model_run_times"]
+            if not isinstance(raw_run_times, dict):
+                return None
+            model_run_times: dict[str, pd.Timestamp | None] = {}
+            for model_name in models:
+                val = raw_run_times[model_name]
+                model_run_times[model_name] = (
+                    None if val is None else pd.Timestamp(val).tz_convert("UTC").as_unit("s")
+                )
         except (OSError, ValueError, KeyError, TypeError):
-            # Missing, unreadable or corrupt entry (json.JSONDecodeError is a ValueError).
             return None
 
         age_seconds = (now_utc - cached_time).total_seconds()
         if self.cache_ttl_seconds is None or age_seconds <= self.cache_ttl_seconds:
-            return payload, cached_time
+            return payload, cached_time, model_run_times
         return None
 
     @staticmethod
-    def _write_cache(cache_file: Path, request_url: str, payload: Any, issue_time_utc: pd.Timestamp) -> None:
+    def _write_cache(
+        cache_file: Path,
+        request_url: str,
+        payload: Any,
+        issue_time_utc: pd.Timestamp,
+        model_run_times: dict[str, pd.Timestamp | None],
+    ) -> None:
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         tmp_file = cache_file.with_suffix(".json.tmp")
         tmp_file.write_text(
@@ -213,12 +373,16 @@ class OpenMeteoClient:
                 {
                     "issue_time_utc": issue_time_utc.isoformat(),
                     "request_url": request_url,
+                    "model_run_times": {
+                        model_name: (None if ts is None else ts.isoformat())
+                        for model_name, ts in model_run_times.items()
+                    },
                     "payload": payload,
                 }
             ),
             encoding="utf-8",
         )
-        tmp_file.replace(cache_file)  # atomic on the same filesystem
+        tmp_file.replace(cache_file)
 
     def _send_with_retry(self, request: httpx.Request) -> httpx.Response:
         """Send an HTTP request with exponential back-off on 429/5xx and transport errors."""
@@ -258,34 +422,78 @@ class OpenMeteoClient:
         *,
         batch: Sequence[RoutePoint],
         payload: Any,
+        models: Sequence[str],
+        model_run_times: dict[str, pd.Timestamp | None],
         resolution: Resolution,
-        model: str,
         issue_time_utc: pd.Timestamp,
         request_url: str,
-    ) -> pd.DataFrame:
+    ) -> tuple[pd.DataFrame, set[str], dict[str, list[str]]]:
         # Open-Meteo returns a single JSON object for 1 coordinate and a list for >= 2.
         items = payload if isinstance(payload, list) else [payload]
         if len(items) != len(batch):
             raise ValueError(f"Expected {len(batch)} location results from Open-Meteo, got {len(items)}")
 
         step_minutes = 15 if resolution == "minutely_15" else 60
-        point_frames: list[pd.DataFrame] = []
+        single_model = len(models) == 1
+        frames: list[pd.DataFrame] = []
+        empty_models: set[str] = set()
+        partial_missing: dict[str, list[str]] = {}
+
         for point, item in zip(batch, items, strict=True):
             if resolution not in item:
                 raise KeyError(
                     f"Resolution {resolution!r} missing from response for point {point.point_id!r}"
                 )
 
-            df_point = pd.DataFrame(item[resolution]).rename(columns={"time": "time_utc"})
-            df_point["time_utc"] = pd.to_datetime(df_point["time_utc"], utc=True)
-            df_point["step_minutes"] = step_minutes
-            df_point["point_id"] = str(point.point_id)
-            df_point["model"] = model
-            df_point["issue_time_utc"] = issue_time_utc
-            df_point["request_url"] = request_url
-            point_frames.append(df_point)
+            block: dict[str, Any] = item[resolution]
+            time_series = pd.to_datetime(block["time"], utc=True).as_unit("s")
+            n_steps = len(time_series)
 
-        return pd.concat(point_frames, ignore_index=True)[list(OUTPUT_COLUMNS)]
+            for model_name in models:
+                data: dict[str, Any] = {
+                    "point_id": str(point.point_id),
+                    "time_utc": time_series,
+                    "step_minutes": step_minutes,
+                }
+                missing_vars: list[str] = []
+
+                for var in WEATHER_VARIABLES:
+                    suffixed_key = f"{var}_{model_name}"
+                    if suffixed_key in block:
+                        raw_values = block[suffixed_key]
+                    elif single_model and var in block:
+                        raw_values = block[var]
+                    else:
+                        raw_values = None
+
+                    if raw_values is None:
+                        series = pd.Series(np.nan, index=range(n_steps), dtype="float64")
+                    else:
+                        series = pd.to_numeric(pd.Series(raw_values), errors="coerce").astype("float64")
+
+                    if series.isna().all():
+                        missing_vars.append(var)
+                    data[var] = series.to_numpy()
+
+                if len(missing_vars) == len(WEATHER_VARIABLES):
+                    empty_models.add(model_name)
+                elif missing_vars and model_name not in partial_missing:
+                    partial_missing[model_name] = missing_vars
+
+                run_ts = model_run_times.get(model_name)
+                run_col = (
+                    pd.Series(run_ts, index=range(n_steps), dtype="datetime64[s, UTC]")
+                    if run_ts is not None
+                    else pd.Series(pd.NaT, index=range(n_steps), dtype="datetime64[s, UTC]")
+                )
+
+                data["model"] = model_name
+                data["model_run_utc"] = run_col
+                data["issue_time_utc"] = issue_time_utc
+                data["request_url"] = request_url
+                frames.append(pd.DataFrame(data)[list(OUTPUT_COLUMNS)])
+
+        return pd.concat(frames, ignore_index=True), empty_models, partial_missing
 
     def _cache_path(self, request_url: str) -> Path | None:
         if self.cache_dir is None:
