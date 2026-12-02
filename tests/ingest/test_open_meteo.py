@@ -355,3 +355,44 @@ def test_live_open_meteo_returns_multi_model_variables(
     assert set(df["model"]) == set(DEFAULT_MODELS)
     assert (df.groupby(["point_id", "model"]).size() == rows_per_point_model).all()
     assert (df["step_minutes"] == step_minutes).all()
+
+
+def test_cached_batch_preserves_original_model_run_time(tmp_path: Path) -> None:
+    meta_calls = 0
+    forecast_calls = 0
+    current_time = datetime(2026, 11, 18, 12, 0, 0, tzinfo=UTC)
+    run_epoch = 1794981600  # 2026-11-18T06:00:00Z
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal meta_calls, forecast_calls
+        if request.url.path.endswith("/static/meta.json"):
+            meta_calls += 1
+            return httpx.Response(200, json={"last_run_initialisation_time": run_epoch})
+        forecast_calls += 1
+        return _mock_open_meteo_handler(request, run_epochs={"ecmwf_ifs": run_epoch})
+
+    points = [RoutePoint(point_id="p1", lat=-12.46, lon=130.84)]
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    with OpenMeteoClient(
+        cache_dir=tmp_path,
+        cache_ttl_seconds=1800.0,
+        http_client=http_client,
+        now_fn=lambda: current_time,
+    ) as client:
+        df1 = client.fetch_forecast(points, models=["ecmwf_ifs"], use_cache=True)
+
+        # Server publishes a newer model run while the cached forecast batch is still valid.
+        run_epoch = 1795003200  # 2026-11-18T12:00:00Z
+        current_time += timedelta(minutes=15)
+        df2 = client.fetch_forecast(points, models=["ecmwf_ifs"], use_cache=True)
+
+        # After TTL expires, both forecast and run time refresh together.
+        current_time += timedelta(minutes=45)
+        df3 = client.fetch_forecast(points, models=["ecmwf_ifs"], use_cache=True)
+
+    assert forecast_calls == 2
+    assert meta_calls == 2  # No metadata call on cache hit
+    pd.testing.assert_frame_equal(df1, df2)
+    assert (df2["model_run_utc"] == pd.Timestamp(1794981600, unit="s", tz="UTC")).all()
+    assert (df3["model_run_utc"] == pd.Timestamp(1795003200, unit="s", tz="UTC")).all()
