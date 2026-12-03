@@ -42,6 +42,24 @@ route:
     - {name: Darwin, lat: -12.44, lon: 130.88, radius_m: 15000}
     - {name: Adelaide, lat: -34.85, lon: 138.60, radius_m: 15000}
 
+forecast_points:
+  spacing_km: 15            # longest gap between points; 10-20
+  min_gap_km: 5             # skip hazards/towns closer than this to a stronger point
+  max_offroute_m: 3000
+  towns:                    # approximate coordinates, used only to find the km along the route
+    - {name: Pine Creek, lat: -13.82, lon: 131.83}
+    - {name: Mataranka, lat: -14.92, lon: 133.07}
+    - {name: Daly Waters, lat: -16.26, lon: 133.37}
+    - {name: Elliott, lat: -17.56, lon: 133.54}
+    - {name: Ti Tree, lat: -22.13, lon: 133.41}
+    - {name: Kulgera, lat: -25.84, lon: 133.31}
+    - {name: Marla, lat: -27.31, lon: 133.62}
+    - {name: Pimba, lat: -31.25, lon: 136.81}
+    - {name: Port Wakefield, lat: -34.18, lon: 138.16}
+  hazards:                  # official km from the route notes
+    - {name: Ghan railway overpass (high cross winds), km: 1140}
+
+    
 # Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
 # OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
 # default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.
