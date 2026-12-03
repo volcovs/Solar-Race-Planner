@@ -27,4 +27,5 @@ frontend/dist/
 # Editors and OS
 .idea/
 .vscode/
+.vs/
 .DS_Store

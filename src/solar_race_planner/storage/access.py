@@ -177,10 +177,60 @@ def save_backtest_result(session: Session, backtest_data: dict) -> BacktestResul
     return result
 
 
+def _resolve_telemetry_position(session: Session, data: dict) -> None:
+    """Fill missing km from (latitude, longitude) or vice versa using stored RouteSegment rows."""
+    km = data.get("km")
+    lat = data.get("latitude")
+    lon = data.get("longitude")
+
+    if km is None and lat is not None and lon is not None:
+        segments = session.execute(select(RouteSegment)).scalars().all()
+        if segments:
+            nearest = min(
+                segments,
+                key=lambda s: (s.latitude - lat) ** 2 + (s.longitude - lon) ** 2,
+            )
+            data["km"] = nearest.km
+    elif km is not None and (lat is None or lon is None):
+        segments = session.execute(select(RouteSegment)).scalars().all()
+        if segments:
+            nearest = min(segments, key=lambda s: abs(s.km - km))
+            if lat is None:
+                data["latitude"] = nearest.latitude
+            if lon is None:
+                data["longitude"] = nearest.longitude
+
+
 def save_telemetry_reading(session: Session, reading_data: dict) -> TelemetryReading:
-    """Save an incoming telemetry reading."""
-    reading = TelemetryReading(**reading_data)
+    """Save an incoming telemetry reading, normalizing timestamps to UTC."""
+    data = dict(reading_data)
+    recorded_at = data.get("recorded_at")
+    if isinstance(recorded_at, datetime):
+        data["recorded_at"] = _as_utc(recorded_at)
+    _resolve_telemetry_position(session, data)
+    reading = TelemetryReading(**data)
     session.add(reading)
     session.commit()
     session.refresh(reading)
     return reading
+
+
+def get_latest_telemetry(session: Session) -> TelemetryReading | None:
+    """Retrieve the most recent telemetry reading by recorded_at (breaking ties by id)."""
+    stmt = (
+        select(TelemetryReading)
+        .order_by(desc(TelemetryReading.recorded_at), desc(TelemetryReading.id))
+        .limit(1)
+    )
+    return session.execute(stmt).scalars().first()
+
+
+def get_recent_telemetry(
+    session: Session, since: datetime | None = None, limit: int = 100
+) -> Sequence[TelemetryReading]:
+    """Retrieve telemetry readings ordered chronologically, optionally filtered by `since`."""
+    stmt = select(TelemetryReading)
+    if since is not None:
+        stmt = stmt.where(TelemetryReading.recorded_at >= _as_utc(since))
+    stmt = stmt.order_by(TelemetryReading.recorded_at.asc(), TelemetryReading.id.asc()).limit(limit)
+    return session.execute(stmt).scalars().all()
