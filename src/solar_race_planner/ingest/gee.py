@@ -21,5 +21,3 @@ def init_gee_from_key(key_path: str | Path | None = None) -> None:
 
     credentials = ee.ServiceAccountCredentials(service_account, str(resolved_path))
     ee.Initialize(credentials=credentials, project=project_id)
-
-

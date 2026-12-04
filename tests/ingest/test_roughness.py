@@ -120,7 +120,7 @@ def test_fetch_worldcover_histograms_batches_and_queries_worldcover_offline():
 
     fake_ee = SimpleNamespace(
         ImageCollection=lambda dataset_id: SimpleNamespace(
-            first=lambda: (calls.append({"dataset_id": dataset_id}) or FakeImage())
+            first=lambda: calls.append({"dataset_id": dataset_id}) or FakeImage()
         ),
         Geometry=SimpleNamespace(MultiPolygon=lambda coords: {"type": "MultiPolygon", "coordinates": coords}),
         Feature=lambda geom, props: {"geometry": geom, "properties": props},

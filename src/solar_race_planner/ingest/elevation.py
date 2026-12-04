@@ -54,9 +54,7 @@ def main() -> None:
 
     # Fill any rare missing pixel and smooth over a 5-segment (500 m) centered rolling window
     df["elevation_raw_m"] = df["elevation_raw_m"].interpolate(method="linear").bfill().ffill()
-    df["elevation_m"] = (
-        df["elevation_raw_m"].rolling(window=5, center=True, min_periods=1).mean()
-    )
+    df["elevation_m"] = df["elevation_raw_m"].rolling(window=5, center=True, min_periods=1).mean()
 
     # Compute grade (%) using segment length in meters
     segment_len_m = (df["km_end"] - df["km_start"]) * 1000.0
