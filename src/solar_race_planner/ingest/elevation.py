@@ -1,12 +1,14 @@
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
 import ee
 import pandas as pd
 
 # Import the helper you just tested
 from solar_race_planner.ingest.gee import init_gee_from_key
+
 INPUT_SEGMENTS = Path("data/route/segments.parquet")
 OUTPUT_SEGMENTS = Path("data/route/segments.parquet")
 META_PATH = Path("data/route/segments.parquet")
@@ -28,7 +30,7 @@ def fetch_elevation_batches(df: pd.DataFrame, batch_size: int = 2500) -> pd.Data
         ]
         fc = ee.FeatureCollection(features)
 
-        # Sample DEM at native 30 m scale
+        # Sample DEM at native 30 m scalepip install ruff
         sampled = dem.sampleRegions(collection=fc, scale=30, geometries=False).getInfo()
         results.extend(feat["properties"] for feat in sampled["features"])
         print(f"Fetched elevation for segments {start}..{start + len(chunk) - 1}")
@@ -73,7 +75,7 @@ def main() -> None:
     meta = {
         "dataset": DATASET_ID,
         "vertical_datum": "EGM2008 (EPSG:3855)",
-        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "generated_at_utc": datetime.now(UTC).isoformat(),
         "git_sha": get_git_sha(),
         "row_count": len(df),
         "total_climb_m": round(float(total_climb), 1),
