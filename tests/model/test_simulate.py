@@ -1,11 +1,14 @@
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import segment_net_energy_wh
+from solar_race_planner.model.model import segment_energy_wh
 from solar_race_planner.model.speed_simulator import compare_speeds, simulate_constant_speed
+
+pytest.importorskip("pvlib")  # the energy model takes the cell temperature from pvlib (MOD-02)
 
 CAR_FILE = Path(__file__).parents[2] / "configs" / "car.reference.yaml"
 
@@ -34,17 +37,31 @@ def test_short_run_finishes_with_one_row_per_segment(car):
     assert r.segments["km_end"].iloc[-1] == pytest.approx(4.0)
 
 
+def model_energy(car: CarConfig, segs: pd.DataFrame, speed_kmh: float, ghi_w_m2: float):
+    # What model.py gives for these segments, with the GHI on the flat array and air at 25 °C.
+    return segment_energy_wh(
+        car,
+        segs["length_m"].to_numpy(),
+        speed_kmh / 3.6,
+        ghi_w_m2,
+        25.0,
+        headwind_ms=segs["headwind_ms"].to_numpy(),
+        grade=segs["grade"].to_numpy(),
+    )
+
+
 def test_uses_the_same_energy_as_the_model(car):
     # The simulator has no formulas of its own: each row matches model.py.
     segs = four_segments()
     r = simulate_constant_speed(car, segs, 80, ghi_w_m2=800.0)
-    for row, seg in zip(r.segments.itertuples(), segs.itertuples(), strict=True):
-        expected = segment_net_energy_wh(car, seg.length_m, 80 / 3.6, seg.headwind_ms, seg.grade, 800.0)
-        assert row.net_wh == pytest.approx(expected)
+    expected = model_energy(car, segs, 80, 800.0)
+    np.testing.assert_allclose(r.segments["out_wh"], expected.out_wh)
+    np.testing.assert_allclose(r.segments["in_wh"], expected.in_wh)
+    np.testing.assert_allclose(r.segments["battery_wh"], expected.battery_wh)
 
 
 def test_climbs_cost_more_than_descents(car):
-    flat, climb, descent, steep = simulate_constant_speed(car, four_segments(), 80).segments["used_wh"]
+    flat, climb, descent, steep = simulate_constant_speed(car, four_segments(), 80).segments["out_wh"]
     assert steep > climb > flat > descent
 
 
@@ -61,13 +78,13 @@ def test_stops_where_the_battery_hits_the_floor(car):
     min_soc = car.battery.min_soc
     budget_wh = 0.01 * car.battery.capacity_wh  # energy above the floor
     km = 0.0
-    for seg in segs.itertuples():
-        net = segment_net_energy_wh(car, seg.length_m, 80 / 3.6, seg.headwind_ms, seg.grade, 0.0)
-        if net >= budget_wh:
-            expected_km = km + budget_wh / net * seg.length_m / 1000
+    drains_wh = -model_energy(car, segs, 80, 0.0).battery_wh
+    for length_m, drain_wh in zip(segs["length_m"], drains_wh, strict=True):
+        if drain_wh >= budget_wh:
+            expected_km = km + budget_wh / drain_wh * length_m / 1000
             break
-        budget_wh -= net
-        km += seg.length_m / 1000
+        budget_wh -= drain_wh
+        km += length_m / 1000
 
     r = simulate_constant_speed(car, segs, 80, start_soc=min_soc + 0.01, ghi_w_m2=0.0)
     assert not r.finished
