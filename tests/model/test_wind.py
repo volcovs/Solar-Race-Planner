@@ -3,7 +3,14 @@ import math
 import numpy as np
 import pytest
 
-from solar_race_planner.model.wind import car_wind, headwind_crosswind, wind_at_height
+from solar_race_planner.model.wind import (
+    WORLDCOVER_Z0_M,
+    car_wind,
+    dominant_worldcover_class,
+    headwind_crosswind,
+    wind_at_height,
+    z0_from_class_mix,
+)
 
 
 def test_wind_from_south_is_a_headwind_for_a_car_driving_south():
@@ -64,3 +71,30 @@ def test_works_on_arrays_along_the_route():
     )
     np.testing.assert_allclose(head, [5.0, -5.0, 0.0], atol=1e-9)
     np.testing.assert_allclose(cross, [0.0, 0.0, 5.0], atol=1e-9)
+
+
+def test_worldcover_lookup_table_covers_all_v200_classes():
+    assert set(WORLDCOVER_Z0_M) == {10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100}
+    assert all(z0 > 0 for z0 in WORLDCOVER_Z0_M.values())
+    assert WORLDCOVER_Z0_M[60] == pytest.approx(0.005)
+    assert WORLDCOVER_Z0_M[30] == pytest.approx(0.03)
+    assert WORLDCOVER_Z0_M[20] == pytest.approx(0.1)
+
+
+def test_z0_from_class_mix_uses_log_average_not_arithmetic_mean():
+    # Equal parts grassland (0.03 m) and tree cover (0.8 m) -> geometric mean sqrt(0.024)
+    mix = {"30": 50.0, "10": 50.0, "0": 20.0}  # "0" (nodata) is ignored
+    expected = math.sqrt(0.03 * 0.8)
+    assert z0_from_class_mix(mix) == pytest.approx(expected)
+    assert expected < (0.03 + 0.8) / 2  # strictly smaller than arithmetic mean
+
+
+def test_z0_from_class_mix_rejects_empty_or_unknown_classes():
+    with pytest.raises(ValueError):
+        z0_from_class_mix({"0": 10.0, "999": 5.0})
+
+
+def test_dominant_worldcover_class_picks_highest_weight_and_ignores_nodata():
+    assert dominant_worldcover_class({"0": 99.0, "20": 40.0, "30": 35.0}) == 20
+    assert dominant_worldcover_class({10: 10.0, 30: 10.0}) == 10
+    assert dominant_worldcover_class({}) is None
