@@ -255,6 +255,8 @@ def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
                 "control_stop": False,
                 "control_stop_name": None,
                 "grade_pct": 1.2,
+                "z0_m": 0.03,
+                "dominant_class": 30,
             },
             {
                 "segment_id": 3220,
@@ -266,6 +268,8 @@ def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
                 "control_stop": True,
                 "control_stop_name": "Katherine",
                 "grade_pct": -0.5,
+                "z0_m": 0.8,
+                "dominant_class": 50,
             },
         ]
     )
@@ -284,6 +288,7 @@ def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
     assert segs[0].km == 0.0
     assert segs[0].latitude == pytest.approx(-12.463)
     assert segs[0].slope_pct == pytest.approx(1.2)
+    assert segs[0].roughness_z0 == pytest.approx(0.03)
     assert segs[0].is_control_stop is False
     assert segs[0].control_stop_name is None
 
@@ -291,6 +296,7 @@ def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
     assert segs[1].is_control_stop is True
     assert segs[1].control_stop_name == "Katherine"
     assert segs[1].slope_pct == pytest.approx(-0.5)
+    assert segs[1].roughness_z0 == pytest.approx(0.8)
 
 
 def test_get_forecast_at_km_picks_closest_km_and_target_time(db_session):

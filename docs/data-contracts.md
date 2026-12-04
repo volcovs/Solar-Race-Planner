@@ -27,7 +27,7 @@ The race route as one line, built from OpenStreetMap by
 `data/route/raw/overpass.json` caches the Overpass response with its query; delete it
 or pass `--refresh` to download again.
 
-## `data/route/segments.parquet` (v3)
+## `data/route/segments.parquet` (v4)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
 `python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
@@ -48,9 +48,12 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
 | `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
 | `town_name` | string, null | | That place's name; null elsewhere |
+| `z0_m` | float64 | m | Log-averaged aerodynamic roughness length over the ±50 m roadside corridor (excluding ±10 m road centreline) from ESA WorldCover 10 m v200 (DAT-05, `python -m solar_race_planner.ingest.roughness`), mapped to `roughness_z0` in `route_segments` |
+| `dominant_class` | int32, null | | Dominant ESA WorldCover v200 class code in the sampled corridor (`10`–`100`), or null where interpolated |
 
 v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
-`in_town` and `town_name`. The command refuses a route line that doesn't
+`in_town` and `town_name`; v4 added `z0_m` and `dominant_class` (DAT-05, with provenance sidecar
+`data/route/segments_roughness.meta.json`). The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
