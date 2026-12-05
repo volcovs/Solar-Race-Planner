@@ -126,6 +126,9 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 
 | File | What |
 |---|---|
+| [README_STATUS.md](README_STATUS.md) | Current project status & integration guide |
+| [README_JOBS_SCENARIOS.md](README_JOBS_SCENARIOS.md) | Background jobs, live re-plan & scenarios guide |
+| [README_HOW_IT_WORKS.md](README_HOW_IT_WORKS.md) | How the project works end to end, how satellite data is used, self-check questions |
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |

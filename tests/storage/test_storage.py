@@ -16,12 +16,17 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import sessionmaker
 
 from solar_race_planner.storage.access import (
+    complete_job,
+    create_job,
+    fail_job,
     get_forecast_at_km,
+    get_job,
     get_latest_plan,
     get_plan,
     get_route_segments,
     insert_route_segments,
     insert_weather_forecasts,
+    mark_job_running,
     save_backtest_result,
     save_plan,
     save_telemetry_reading,
@@ -361,3 +366,39 @@ def test_ensure_postgis_extension_does_not_swallow_errors():
     engine = create_test_engine()
     with pytest.raises(SQLAlchemyError):
         ensure_postgis_extension(engine)
+
+
+def test_job_lifecycle(db_session):
+    job = create_job(db_session, kind="plan", request={"start_km": 0.0, "start_soc": 1.0})
+
+    assert job.status == "queued"
+    assert job.id
+
+    running = mark_job_running(db_session, job.id)
+    assert running is not None
+    assert running.status == "running"
+    assert running.started_at is not None
+
+    completed = complete_job(
+        db_session, job.id, result={"km": [0.0, 0.1], "speed_kmh": [70.0, 72.0]}, plan_id="plan-123"
+    )
+
+    assert completed is not None
+    assert completed.status == "completed"
+    assert completed.plan_id == "plan-123"
+    assert completed.result["km"] == [0.0, 0.1]
+    assert completed.completed_at is not None
+
+    reloaded = get_job(db_session, job.id)
+    assert reloaded is not None
+    assert reloaded.status == "completed"
+
+
+def test_failed_job_stores_safe_error(db_session):
+    job = create_job(db_session, kind="plan", request={})
+
+    failed = fail_job(db_session, job.id, "Optimisation failed.")
+    assert failed is not None
+    assert failed.status == "failed"
+    assert failed.error == "Optimisation failed."
+    assert failed.completed_at is not None
