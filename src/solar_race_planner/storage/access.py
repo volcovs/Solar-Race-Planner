@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from solar_race_planner.storage.models import (
     BacktestResult,
+    Job,
     Plan,
     PlanSegment,
     RouteSegment,
@@ -141,6 +142,16 @@ def get_forecasts(
     return session.execute(stmt).scalars().all()
 
 
+def get_forecasts_between(session: Session, start: datetime, end: datetime) -> Sequence[WeatherForecast]:
+    """All forecast points valid between `start` and `end` (UTC), for planning over that window."""
+    stmt = (
+        select(WeatherForecast)
+        .where(WeatherForecast.valid_time >= _as_utc(start), WeatherForecast.valid_time <= _as_utc(end))
+        .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
+    )
+    return session.execute(stmt).scalars().all()
+
+
 def save_plan(session: Session, plan_data: dict, segments_data: list[dict]) -> Plan:
     """Save a generated plan and its segments."""
     plan = Plan(**plan_data)
@@ -184,3 +195,62 @@ def save_telemetry_reading(session: Session, reading_data: dict) -> TelemetryRea
     session.commit()
     session.refresh(reading)
     return reading
+
+
+def create_job(session: Session, kind: str, request: dict) -> Job:
+    job = Job(kind=kind, status="queued", request=request)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def mark_job_running(session: Session, job_id: str) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+    job.status = "running"
+    job.started_at = datetime.now(UTC)
+    job.error = None
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def complete_job(session: Session, job_id: str, result: dict, plan_id: str | None = None) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+    job.status = "completed"
+    job.result = result
+    job.plan_id = plan_id
+    job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def fail_job(session: Session, job_id: str, error: str) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+
+    job.status = "failed"
+    job.error = error[:1000]
+    job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def get_job(session: Session, job_id: str) -> Job | None:
+    stmt = select(Job).where(Job.id == job_id)
+    return session.execute(stmt).scalars().first()
+
+
+def fail_job_if_interrupted(session: Session, job: Job, process_started_at: datetime) -> Job:
+    """A job still queued or running that was accepted before this process started was cut off by a
+    restart: nothing will finish it, so record it as failed rather than leave it polling forever."""
+    if job.status in {"queued", "running"} and _as_utc(job.created_at) < _as_utc(process_started_at):
+        return fail_job(session, job.id, "Interrupted by a server restart. Please run it again.") or job
+    return job
