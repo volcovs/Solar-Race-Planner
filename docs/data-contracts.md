@@ -398,3 +398,23 @@ A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `
 Until BE-10 exists, the mock asks Microsoft Planetary Computer for ESA WorldCover 2021 (10 m,
 CC BY 4.0) tiles in the browser, and colours z0 by land-cover class with provisional values
 (DAT-05 owns the table).
+
+## API: `POST /api/v1/telemetry` & `GET /api/v1/telemetry/latest`
+
+Live telemetry input adapter writing to and reading from the `telemetry_readings` table.
+`POST /api/v1/telemetry` requires `Authorization: Bearer <token>` or `X-Telemetry-Token: <token>`
+matching `TELEMETRY_TOKEN`.
+
+| Field | Type | Unit / Range | Meaning |
+|---|---|---|---|
+| `timestamp` | string | ISO 8601 datetime | Observation time (normalized to UTC) |
+| `km` | number, optional | km ≥ 0 | Route distance from start; required if `lat`/`lon` are omitted |
+| `lat`, `lon` | number, optional | degrees (WGS84) | GPS coordinates (must be paired); required if `km` is omitted |
+| `soc` | number | 0.0–1.0 | Battery state of charge |
+| `array_power_w` | number | W ≥ 0 | Measured solar array power |
+| `speed_kmh` | number, optional | km/h ≥ 0 | Vehicle speed |
+| `motor_power_w` | number, optional | W ≥ 0 | Motor power draw |
+
+CSV-drop ingestion (`python -m solar_race_planner.ingest.telemetry`, configured via
+`TELEMETRY_DROP_DIR`) reads `*.csv` files with the same fields, validates each row against the
+same schema, deduplicates, and updates the store.
