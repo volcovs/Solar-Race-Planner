@@ -17,6 +17,8 @@ from solar_race_planner.ingest.historical_forecasts import (
     date_chunks,
     fetch_variant,
     load_points,
+    main,
+    publish_delay,
     run_times,
 )
 from solar_race_planner.ingest.open_meteo import OUTPUT_COLUMNS, WEATHER_VARIABLES
@@ -95,7 +97,56 @@ def test_evening_before_runs_started_at_least_24_hours_ahead_on_the_6_hour_cycle
     lead_h = (forecast.time_utc - forecast.model_run_utc).dt.total_seconds() / 3600
     assert lead_h.between(24, 29).all()
     assert (forecast.model_run_utc.dt.hour % 6 == 0).all()
-    assert (forecast.issue_time_utc == forecast.model_run_utc).all()
+
+
+def test_issue_time_is_when_the_run_was_published_not_when_it_started():
+    forecast, _ = fetch(EVENING)  # best_match: the slowest model's delay, 8 h
+
+    assert ((forecast.issue_time_utc - forecast.model_run_utc) == pd.Timedelta(hours=8)).all()
+    public_lead_h = (forecast.time_utc - forecast.issue_time_utc).dt.total_seconds() / 3600
+    assert public_lead_h.between(16, 21).all()  # still known well before the hour: a day-ahead plan
+
+
+def test_morning_of_values_were_mostly_public_only_after_their_hour():
+    forecast, _ = fetch(MORNING)
+
+    public_lead_h = (forecast.time_utc - forecast.issue_time_utc).dt.total_seconds() / 3600
+    assert (public_lead_h < 0).all()  # runs 1-6 h ahead, published 8 h after their start
+
+
+def test_each_model_has_its_publish_delay_and_it_can_be_set():
+    assert publish_delay("gfs_seamless") == pd.Timedelta(hours=5)
+    assert publish_delay("ecmwf_ifs") == pd.Timedelta(hours=8)
+    assert publish_delay("best_match") == publish_delay("some_new_model") == pd.Timedelta(hours=8)
+
+    client = httpx.Client(transport=httpx.MockTransport(FakeArchive()))
+    forecast = fetch_variant(EVENING, POINTS, RACE_DAYS, http_client=client, delay=pd.Timedelta(hours=3))
+    assert ((forecast.issue_time_utc - forecast.model_run_utc) == pd.Timedelta(hours=3)).all()
+
+
+def test_each_variant_gets_its_own_folder_so_readers_never_mix_them(tmp_path, monkeypatch):
+    from solar_race_planner.evaluate.baselines import read_forecasts
+
+    points = tmp_path / "forecast_points.parquet"
+    pd.DataFrame({"point_id": ["a"], "km": [0.0], "lat": [-12.4], "lon": [130.8]}).to_parquet(points)
+    config = tmp_path / "race.yaml"
+    config.write_text("reference_race: {first_day: 2025-08-24, last_day: 2025-08-24, window_days: 0}\n")
+    archive = FakeArchive()
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        "solar_race_planner.ingest.historical_forecasts.httpx.Client",
+        lambda **_: real_client(transport=httpx.MockTransport(archive)),
+    )
+    out = tmp_path / "historical"
+
+    main(["--config", str(config), "--points", str(points), "--out", str(out)])
+
+    assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*.parquet")) == [
+        "evening_before/forecast.parquet",
+        "morning_of/forecast.parquet",
+    ]
+    assert read_forecasts(out, None) is None  # the default folder no longer mixes the two
+    assert len(read_forecasts(out / "evening_before", None)) == 24
 
 
 def test_morning_of_runs_started_1_to_6_hours_ahead():

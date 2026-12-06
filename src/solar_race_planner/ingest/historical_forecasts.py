@@ -1,20 +1,23 @@
 """Historical forecasts for the reference race (WX-05): what the forecast said at the time.
 
-A fair back-test must plan with the forecast as it was issued before each race day, not with the
-weather that happened. Open-Meteo keeps two archives, and each gives one file:
+A fair back-test must plan with the forecast as it was available before each race day, not with the
+weather that happened. Open-Meteo keeps two archives; each gives one folder, so the two are never
+read together (each holds, per run, only the hours at its own lead: read together, a run would
+seem to cover both ranges and interpolation would invent the hours between):
 
-- `evening_before.parquet`: the Previous Runs API, `<variable>_previous_day1`: the value the model
-  predicted at least 24 h before each valid time. For a race day's hours (08:00-17:00 local,
-  UTC+9:30 in August) that run started during the day before, so it was known by that evening.
-- `morning_of.parquet`: the Historical Forecast API, which stitches the first hours of each model
-  run into one series: each hour comes from a run started 1-6 h earlier. That is slightly better
-  than what was known at 08:00 on a race day (up to 9 h ahead for the late afternoon).
+- `evening_before/forecast.parquet`: the Previous Runs API, `<variable>_previous_day1`: the value
+  the model predicted at least 24 h before each valid time. The plan made the night before.
+- `morning_of/forecast.parquet`: the Historical Forecast API, which stitches the first hours of
+  each model run into one series (each hour from a run started 1-6 h earlier). Those runs are
+  published only after a delay, so most of these values became public after the hour they forecast:
+  a best case, close to what happened, not a forecast anyone could plan with in advance.
 
-Neither archive says which run a value came from, so `model_run_utc` (and `issue_time_utc`, the
-same) is the run it most likely came from: the last 00/06/12/18 UTC start at least 24 h
-(`evening_before`) or 1 h (`morning_of`) before the hour. It never lies after the real run, so a
-back-test using it never sees a forecast before it existed. Say these lead times in the back-test
-report.
+Neither archive says which run a value came from. `model_run_utc` is the run it most likely came
+from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before
+the hour. `issue_time_utc` is when that run was public: its start plus the model's publish delay
+(`PUBLISH_DELAY_H`, conservative). Back-tests that use only forecasts with `issue_time_utc` before
+their own time therefore never see a forecast before it was published. Say the lead times in the
+back-test report.
 
 Both cover the reference race window (`reference_race` in the race config) at the forecast points
 (`data/route/forecast_points.parquet`, WX-02), in the live forecast's columns
@@ -22,7 +25,7 @@ Both cover the reference race window (`reference_race` in the race config) at th
 position on. The archives do not change, so responses are cached for good.
 
 Run (reads the race config and data/route/forecast_points.parquet; writes
-data/forecasts/historical/evening_before.parquet and morning_of.parquet):
+data/forecasts/historical/evening_before/forecast.parquet and .../morning_of/forecast.parquet):
     python -m solar_race_planner.ingest.historical_forecasts
 """
 
@@ -53,11 +56,21 @@ CHUNK_DAYS = 14  # days per request: a 2-month window for 60 points times out
 POINTS_PER_REQUEST = 60
 TIMEOUT_SECONDS = 120.0  # archive requests are slower than live ones
 MAX_RETRIES = 4
+# Hours from a run's start until it is public (GFS and ICON about 3-5 h, ECMWF open data about 6-8 h).
+# The upper end, so a back-test never uses a run too early. `best_match` blends models: the slowest.
+PUBLISH_DELAY_H = {
+    "ecmwf_ifs": 8.0,
+    "ecmwf_ifs025": 8.0,
+    "gfs_seamless": 5.0,
+    "icon_seamless": 5.0,
+    "ukmo_seamless": 6.0,
+}
+DEFAULT_PUBLISH_DELAY_H = max(PUBLISH_DELAY_H.values())  # best_match and any other model
 
 
 @dataclass(frozen=True)
 class Variant:
-    name: str  # the output file's name
+    name: str  # the output folder's name
     base_url: str
     previous_day: int | None  # Previous Runs API offset in days; None: the Historical Forecast API
     min_lead: pd.Timedelta  # the run started at least this long before the valid time
@@ -101,13 +114,26 @@ def suffix_of(variant: Variant) -> str:
     return "" if variant.previous_day is None else f"_previous_day{variant.previous_day}"
 
 
+def publish_delay(model: str) -> pd.Timedelta:
+    """How long after its start a run of `model` was public (conservative)."""
+    return pd.Timedelta(hours=PUBLISH_DELAY_H.get(model, DEFAULT_PUBLISH_DELAY_H))
+
+
 def run_times(time_utc: pd.Series, min_lead: pd.Timedelta) -> pd.Series:
     """The last 6-hourly run start at least `min_lead` before each valid time."""
     return (time_utc - min_lead).dt.floor(RUN_EVERY).dt.as_unit("s")
 
 
-def parse(payload: Any, variant: Variant, points: Sequence[Point], model: str, url: str) -> pd.DataFrame:
-    """One row per (point, hour), in the live forecast's columns plus `km`. Missing values stay NaN."""
+def parse(
+    payload: Any,
+    variant: Variant,
+    points: Sequence[Point],
+    model: str,
+    url: str,
+    delay: pd.Timedelta | None = None,
+) -> pd.DataFrame:
+    """One row per (point, hour), in the live forecast's columns plus `km`. Missing values stay NaN.
+    `issue_time_utc` is the run's start plus `delay` (default: the model's publish delay)."""
     items = payload if isinstance(payload, list) else [payload]  # a list for two or more places
     if len(items) != len(points):
         raise ValueError(f"expected {len(points)} places from Open-Meteo, got {len(items)}")
@@ -129,8 +155,9 @@ def parse(payload: Any, variant: Variant, points: Sequence[Point], model: str, u
         frames.append(frame.assign(point_id=point.point_id, km=point.km))
     out = pd.concat(frames, ignore_index=True)
     run = run_times(out.time_utc, variant.min_lead)
+    public = (run + (publish_delay(model) if delay is None else delay)).dt.as_unit("s")
     out = out.assign(
-        step_minutes=STEP_MINUTES, model=model, model_run_utc=run, issue_time_utc=run, request_url=url
+        step_minutes=STEP_MINUTES, model=model, model_run_utc=run, issue_time_utc=public, request_url=url
     )
     return out[list(COLUMNS)]
 
@@ -179,6 +206,7 @@ def fetch_variant(
     cache_dir: Path | None = None,
     http_client: httpx.Client | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    delay: pd.Timedelta | None = None,
 ) -> pd.DataFrame:
     """One archive's forecast for the points over the window, `CHUNK_DAYS` and
     `POINTS_PER_REQUEST` at a time, so each request stays small enough to answer."""
@@ -190,7 +218,7 @@ def fetch_variant(
                 batch = points[i : i + POINTS_PER_REQUEST]
                 params = request_params(variant, batch, first, last, model)
                 payload, url = get_json(client, variant.base_url, params, cache_dir, sleep)
-                frames.append(parse(payload, variant, batch, model, url))
+                frames.append(parse(payload, variant, batch, model, url, delay))
     finally:
         if http_client is None:
             client.close()
@@ -206,6 +234,12 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--points", type=Path, default=Path("data/route/forecast_points.parquet"))
     parser.add_argument("--out", type=Path, default=Path("data/forecasts/historical"))
     parser.add_argument("--model", default="best_match", help="one Open-Meteo model")
+    parser.add_argument(
+        "--publish-delay-hours",
+        type=float,
+        help=f"hours from a run's start until it is public (default: per model, {DEFAULT_PUBLISH_DELAY_H:g} "
+        "for best_match)",
+    )
     args = parser.parse_args(argv)
 
     if not args.points.exists():
@@ -218,13 +252,18 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     args.out.mkdir(parents=True, exist_ok=True)
     print(f"{len(points)} points, {window[0]} to {window[1]}, model {args.model}")
+    delay = None if args.publish_delay_hours is None else pd.Timedelta(hours=args.publish_delay_hours)
     for variant in VARIANTS:
-        forecast = fetch_variant(variant, points, window, args.model, args.out / "raw")
-        lead_h = (forecast.time_utc - forecast.model_run_utc).dt.total_seconds() / 3600
-        out = args.out / f"{variant.name}.parquet"
+        forecast = fetch_variant(variant, points, window, args.model, args.out / "raw", delay=delay)
+        run_lead = (forecast.time_utc - forecast.model_run_utc).dt.total_seconds() / 3600
+        public_lead = (forecast.time_utc - forecast.issue_time_utc).dt.total_seconds() / 3600
+        out = args.out / variant.name / "forecast.parquet"
+        out.parent.mkdir(parents=True, exist_ok=True)
         forecast.to_parquet(out, index=False)
         print(
-            f"  {variant.name:<15} {len(forecast):>8} rows, lead {lead_h.min():.0f}-{lead_h.max():.0f} h, "
+            f"  {variant.name:<15} {len(forecast):>8} rows, lead from the run's start "
+            f"{run_lead.min():.0f}-{run_lead.max():.0f} h, from publication "
+            f"{public_lead.min():.0f}-{public_lead.max():.0f} h, "
             f"{int(forecast.shortwave_radiation.isna().sum())} missing GHI -> {out}"
         )
 

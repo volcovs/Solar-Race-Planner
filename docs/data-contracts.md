@@ -357,7 +357,7 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
-## `data/forecasts/historical/{evening_before,morning_of}.parquet` (v1)
+## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
 
 What the forecast said at the time, for every hour of the reference race window
 (`reference_race` in the race config: BWSC 2025 ± 4 weeks), at the forecast points
@@ -368,24 +368,22 @@ units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
 
 | Column | Meaning here |
 |---|---|
-| `model_run_utc` | The run the value most likely came from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before `time_utc`. The archives do not say which run it was; this time never lies after the real one, so a back-test never sees a forecast before it existed |
-| `issue_time_utc` | The same as `model_run_utc` (live files: when the batch was fetched). Back-tests take it as the run time |
+| `model_run_utc` | The run the value most likely came from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before `time_utc`. The archives do not say which run it was |
+| `issue_time_utc` | When that run was public: `model_run_utc` + the model's publish delay (GFS, ICON 5 h; UKMO 6 h; ECMWF and `best_match` 8 h; `--publish-delay-hours` to change). Back-tests take it as "known from", so they never use a forecast before it was published (live files: when the batch was fetched) |
 | `km` | The point's route km, from `forecast_points.parquet`, to match the car's position |
 
-| File | Open-Meteo source | Lead time (`time_utc` − `model_run_utc`) |
-|---|---|---|
-| `evening_before.parquet` | Previous Runs API, `<variable>_previous_day1`: what the model predicted at least 24 h before | 24–29 h. A race day's hours (08:00–17:00 local, UTC+9:30) come from a run of the day before, known that evening |
-| `morning_of.parquet` | Historical Forecast API: the first hours of each run, stitched | 1–6 h. Slightly better than what was known at 08:00 on a race day (up to 9 h ahead for the late afternoon) |
+| Folder | Open-Meteo source | Lead from the run's start | Lead from publication (`time_utc` − `issue_time_utc`, `best_match`) |
+|---|---|---|---|
+| `evening_before/` | Previous Runs API, `<variable>_previous_day1`: what the model predicted at least 24 h before | 24–29 h | 16–21 h: the plan made the night before |
+| `morning_of/` | Historical Forecast API: the first hours of each run, stitched | 1–6 h | below 0: published after the hour it forecasts. A best case, close to what happened, not a forecast anyone could plan with |
 
 **Notes:**
-- **Say the lead time in the back-test report:** `morning_of` is optimistic; `evening_before` is the
-  fair "plan the night before" case.
-- **One file at a time:** each file holds, for a run, only the hours at its own lead (a run's hours
-  1–6 in `morning_of`, its hours 24–29 in `evening_before`). Read both together and one run seems
-  to cover hours 1–6 and 24–29 with nothing between, which interpolation would fill with invented
-  values. Short-lead back-tests (≤ 6 h) use `morning_of`; a plan made the night before uses
-  `evening_before`.
-- **Specific runs** (a run by its start time) are not available for 2025 from Open-Meteo, so the
+- **One folder per file, never read together:** each holds, for a run, only the hours at its own
+  lead. Read together, one run would seem to cover hours 1–6 and 24–29, and interpolation would
+  invent the hours between. Readers that take every `*.parquet` in a folder get one variant only.
+- **Say the lead time in the back-test report.** The publish delays are the upper end of what the
+  providers take, so a back-test errs on the safe side.
+- **Specific runs** (a run by its start time) are not available for 2025 from Open-Meteo, so a
   morning cutoff cannot be matched exactly.
 - **Caching:** raw JSON under `data/forecasts/historical/raw/`, kept for good (the archives do not
   change). The window is asked for 14 days and 60 points at a time.
