@@ -27,6 +27,7 @@ from solar_race_planner.model.planner import (
     load_planning_data,
     plan_race,
 )
+from solar_race_planner.serve.cache import responses
 from solar_race_planner.serve.schemas.plan import PlanRunRequest
 from solar_race_planner.storage import access
 
@@ -119,6 +120,7 @@ def run_plan_job(job_id: str, session_factory: SessionFactory) -> None:
             plan = access.save_plan(session, plan_data, segments)
             payload = result.to_response(plan_id=plan.id, created_at=plan.created_at)
             access.complete_job(session, job_id, result=payload, plan_id=plan.id)
+            responses.clear()  # GET /plan and /forecast now answer with this plan
         except PlannerInputError as exc:
             session.rollback()
             access.fail_job(session, job_id, str(exc))

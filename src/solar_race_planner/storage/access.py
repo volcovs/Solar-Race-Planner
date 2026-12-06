@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -254,3 +254,57 @@ def fail_job_if_interrupted(session: Session, job: Job, process_started_at: date
     if job.status in {"queued", "running"} and _as_utc(job.created_at) < _as_utc(process_started_at):
         return fail_job(session, job.id, "Interrupted by a server restart. Please run it again.") or job
     return job
+
+
+# Read views for the web app (SCRUM-39): cheap "has this changed?" checks and latest-only queries.
+
+
+def route_version(session: Session) -> tuple:
+    """Changes whenever route segments are added, removed or re-cut."""
+    row = session.execute(
+        select(func.count(RouteSegment.id), func.max(RouteSegment.segment_index), func.max(RouteSegment.km))
+    ).one()
+    return tuple(row)
+
+
+def latest_forecast_issue(session: Session) -> datetime | None:
+    """When the newest stored forecast was issued (UTC), or None without forecasts."""
+    issued = session.execute(select(func.max(WeatherForecast.issued_at))).scalar()
+    return _as_utc(issued) if issued is not None else None
+
+
+def forecast_version(session: Session) -> tuple:
+    """Changes whenever forecast rows are added or removed, even within the newest issue."""
+    row = session.execute(select(func.count(WeatherForecast.id), func.max(WeatherForecast.id))).one()
+    return tuple(row)
+
+
+def get_forecasts_issued_at(session: Session, issued_at: datetime) -> Sequence[WeatherForecast]:
+    """Every forecast point of one issue, ordered by km and valid time."""
+    # SQLite keeps naive datetimes: match both spellings of the same instant.
+    utc = _as_utc(issued_at)
+    stmt = (
+        select(WeatherForecast)
+        .where(WeatherForecast.issued_at.in_([utc, utc.replace(tzinfo=None)]))
+        .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
+    )
+    return session.execute(stmt).scalars().all()
+
+
+def get_plan_segments(session: Session, plan_id: str) -> Sequence[PlanSegment]:
+    stmt = select(PlanSegment).where(PlanSegment.plan_id == plan_id).order_by(PlanSegment.km.asc())
+    return session.execute(stmt).scalars().all()
+
+
+def get_plan_job_result(session: Session, plan_id: str) -> dict | None:
+    """The web app's plan payload stored by the job that made `plan_id`, if a job made it."""
+    stmt = (
+        select(Job.result)
+        .where(Job.plan_id == plan_id, Job.status == "completed")
+        .order_by(desc(Job.completed_at))
+    )
+    return session.execute(stmt).scalars().first()
+
+
+def latest_plan_id(session: Session) -> str | None:
+    return session.execute(select(Plan.id).order_by(desc(Plan.created_at))).scalars().first()

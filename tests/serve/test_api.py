@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from solar_race_planner import __version__
 from solar_race_planner.serve import app as app_module
+from solar_race_planner.serve.cache import responses
 from solar_race_planner.storage.access import (
     create_job,
     get_job,
@@ -46,6 +47,7 @@ def mock_db():
 def override_db():
     """Override FastAPI's get_db dependency with a mock for all tests."""
     app_module.app.dependency_overrides[get_db] = mock_db
+    responses.clear()  # each test has its own database; never serve another test's response
     yield
     app_module.app.dependency_overrides.clear()
 
@@ -421,3 +423,224 @@ def test_cors_origins_ignore_spaces_and_trailing_slashes(monkeypatch):
     finally:
         monkeypatch.delenv("SRP_CORS_ORIGINS")
         importlib.reload(app_module)
+
+
+# --------------------------------------------------------------------------------------------------
+# Web app reads: GET /route, /route/segments, /plan, /forecast (SCRUM-39)
+
+
+@pytest.fixture
+def web() -> TestClient:
+    """A client on the current app: test_cors_origins reloads the module, which replaces `app`."""
+    return TestClient(app_module.app)
+
+
+def _full_route(n: int = 30_000) -> list[dict]:
+    """A 3,000 km route of 100 m segments heading south and wiggling, with two control stops."""
+    import math
+
+    stops = {3220: "Katherine", 14960: "Alice Springs"}
+    return [
+        {
+            "segment_index": i,
+            "km": i * 0.1,
+            "latitude": -12.46 - i * 0.0007,
+            "longitude": 130.84 + 0.05 * math.sin(i / 400),
+            "elevation_m": 100.0 + 50 * math.sin(i / 1000),
+            "slope_pct": 0.5 * math.cos(i / 1000),
+            "heading_deg": 180.0,
+            "speed_limit_kmh": 60.0 if i % 1000 < 10 else 130.0,
+            "is_control_stop": i in stops,
+            "control_stop_name": stops.get(i),
+        }
+        for i in range(n)
+    ]
+
+
+def test_route_is_geojson_for_the_map_aggregated_to_1_km(seeded_db, web):
+    insert_route_segments(seeded_db, _full_route())
+
+    response = web.get("/route")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/geo+json")
+    data = response.json()
+    assert data["type"] == "FeatureCollection"
+    by_kind: dict[str, list] = {}
+    for f in data["features"]:
+        by_kind.setdefault(f["properties"]["kind"], []).append(f)
+
+    (line,) = by_kind["route"]
+    assert line["geometry"]["type"] == "LineString"
+    assert line["properties"]["length_km"] == pytest.approx(3000.0)
+    assert 2 < len(line["geometry"]["coordinates"]) < 3000  # simplified, not 30,000 points
+    lon, lat = line["geometry"]["coordinates"][0]
+    assert (lon, lat) == pytest.approx((130.84, -12.46))  # GeoJSON order: lon, lat
+
+    assert [s["properties"]["name"] for s in by_kind["control_stop"]] == ["Katherine", "Alice Springs"]
+    assert by_kind["start"][0]["properties"]["km"] == 0.0
+    assert by_kind["finish"][0]["properties"]["km"] == pytest.approx(3000.0)
+
+    bins = by_kind["segment"]
+    assert len(bins) == 3000
+    first = bins[0]["properties"]
+    assert first["km_start"] == 0.0 and first["km_end"] == pytest.approx(1.0)
+    assert first["speed_limit_kmh"] == 60.0  # the lowest in the km
+    assert first["heading_deg"] == pytest.approx(180.0)
+    assert bins[322]["properties"]["control_stop_name"] == "Katherine"
+    # Bins join up: each starts where the previous one ends.
+    assert bins[1]["geometry"]["coordinates"][0] == bins[0]["geometry"]["coordinates"][-1]
+
+
+def test_route_is_served_from_cache_in_under_a_second_and_revalidates(seeded_db, web):
+    insert_route_segments(seeded_db, _full_route())
+    first = web.get("/route")
+    assert first.status_code == 200
+    assert first.headers["content-encoding"] == "gzip"
+
+    started = time.perf_counter()
+    again = web.get("/route")
+    assert time.perf_counter() - started < 1.0
+    assert again.content == first.content
+
+    etag = first.headers["etag"]
+    not_modified = web.get("/route", headers={"If-None-Match": etag})
+    assert not_modified.status_code == 304
+
+    # New segments: a new version, so a new body and ETag.
+    extra = {"segment_index": 30_000, "km": 3000.0, "latitude": -33.5, "longitude": 138.6}
+    insert_route_segments(seeded_db, [extra])
+    changed = web.get("/route", headers={"If-None-Match": etag})
+    assert changed.status_code == 200
+    assert changed.headers["etag"] != etag
+
+
+def test_route_segments_serve_full_resolution_for_a_window_only(seeded_db, web):
+    insert_route_segments(seeded_db, _full_route())
+    window = web.get("/route/segments?start_km=320&end_km=330")
+    assert window.status_code == 200
+    features = window.json()["features"]
+    assert len(features) == 101
+    assert features[0]["geometry"]["type"] == "Point"
+    assert features[0]["properties"]["segment_index"] == 3200
+    assert features[20]["properties"]["control_stop_name"] == "Katherine"
+
+    assert web.get("/route/segments?start_km=0&end_km=500").status_code == 422
+    assert web.get("/route/segments?start_km=50&end_km=10").status_code == 422
+
+
+def test_route_404_without_segments(seeded_db, web):
+    assert web.get("/route").status_code == 404
+
+
+def test_plan_and_forecast_404_before_there_is_a_plan(web):
+    assert web.get("/plan").status_code == 404
+    assert web.get("/forecast").status_code == 404
+
+
+def _forecast_issue(issued_at: datetime, ghi: float, wind_from_deg: float) -> list[dict]:
+    """Every 100 km, every 3 hours from the race start to 8 days on."""
+    start = datetime(2025, 8, 23, 12, 0, tzinfo=UTC)
+    return [
+        {
+            "issued_at": issued_at,
+            "valid_time": start + timedelta(hours=h),
+            "km": float(km),
+            "ghi_w_m2": ghi,
+            "wind_speed_ms": 5.0,
+            "wind_dir_deg": wind_from_deg,
+            "source": "open-meteo",
+        }
+        for km in range(0, 3100, 100)
+        for h in range(0, 8 * 24, 3)
+    ]
+
+
+def _run_plan_job(web: TestClient) -> dict:
+    job_id = web.post(
+        "/plan/run", json={"start_km": 0.0, "start_time": "2025-08-24T00:00:00Z", "start_soc": 0.9}
+    ).json()["job_id"]
+    for _ in range(100):
+        body = web.get(f"/jobs/{job_id}").json()
+        if body["status"] == "completed":
+            return body
+        assert body["status"] != "failed", body.get("error")
+        time.sleep(0.05)
+    raise AssertionError("plan job did not finish")
+
+
+def test_plan_serves_the_latest_job_result_and_forecast_the_latest_issue(seeded_db, web):
+    older = datetime(2025, 8, 23, 0, 0, tzinfo=UTC)
+    newer = datetime(2025, 8, 23, 6, 0, tzinfo=UTC)
+    insert_weather_forecasts(seeded_db, _forecast_issue(older, ghi=100.0, wind_from_deg=0.0))
+    insert_weather_forecasts(seeded_db, _forecast_issue(newer, ghi=900.0, wind_from_deg=180.0))
+    job = _run_plan_job(web)
+
+    plan = web.get("/plan")
+    assert plan.status_code == 200
+    assert plan.json() == job["result"]
+
+    forecast = web.get("/forecast")
+    assert forecast.status_code == 200
+    data = forecast.json()
+    assert data["issue_time_utc"] == "2025-08-23T06:00:00Z"
+    assert data["model"] == "open-meteo"
+    assert data["plan_id"] == job["plan_id"]
+    assert data["km"] == job["result"]["km"]
+    assert len(data["ghi_w_m2"]) == len(data["headwind_ms"]) == len(data["km"])
+    assert data["clear_sky_share"] == 0.0
+    assert set(data["ghi_w_m2"]) == {900.0}  # the newer issue only
+    # Wind from the south, car driving south: headwind, so positive.
+    assert sum(data["headwind_ms"]) / len(data["headwind_ms"]) > 3.0
+
+    # More rows for the newest issue: a new version, not the cached response.
+    late = [r for r in _forecast_issue(newer, ghi=500.0, wind_from_deg=180.0) if r["km"] == 0.0]
+    for r in late:
+        r["km"] = 50.0  # between two points: the samples nearest it now read 500
+    insert_weather_forecasts(seeded_db, late)
+    updated = web.get("/forecast", headers={"If-None-Match": forecast.headers["etag"]})
+    assert updated.status_code == 200
+    assert 500.0 in updated.json()["ghi_w_m2"]
+
+    # A new plan replaces the cached one.
+    second = _run_plan_job(web)
+    assert web.get("/plan").json()["plan_id"] == second["plan_id"]
+    assert web.get("/forecast").json()["plan_id"] == second["plan_id"]
+
+
+def test_plan_without_a_job_is_rebuilt_from_its_segments(seeded_db, web):
+    times = [datetime(2026, 11, 15, 0, 0, tzinfo=UTC), datetime(2026, 11, 15, 7, 0, tzinfo=UTC)]
+    times.append(datetime(2026, 11, 15, 23, 0, tzinfo=UTC))  # 08:30 next morning in Darwin
+    save_plan(
+        seeded_db,
+        {
+            "id": "plan-without-job",
+            "car_profile_hash": "h",
+            "start_km": 0.0,
+            "start_time": times[0],
+            "safe_under_p10": True,
+            "total_time_hours": 23.0,
+        },
+        [
+            {
+                "segment_index": i,
+                "km": km,
+                "target_speed_kmh": 80.0,
+                "arrival_time": t,
+                "soc_p50": 0.9,
+                "soc_p10": 0.8,
+                "soc_p90": 0.95,
+            }
+            for i, (km, t) in enumerate(zip([0.0, 500.0, 600.0], times, strict=True))
+        ],
+    )
+    data = web.get("/plan").json()
+    assert data["plan_id"] == "plan-without-job"
+    assert data["km"] == [0.0, 500.0, 600.0]
+    assert data["time_utc"][0] == "2026-11-15T00:00:00Z"
+    assert data["soc"] == [0.9] * 3 and data["soc_p10"] == [0.8] * 3
+    assert data["days"] == [
+        {"day": 1, "start_km": 0.0, "end_km": 500.0},
+        {"day": 2, "start_km": 600.0, "end_km": 600.0},
+    ]
+    assert [s["kind"] for s in data["stops"]] == ["start", "control_stop", "finish"]  # Katherine at 322
+    assert 0.0 < data["min_soc"] < 1.0
