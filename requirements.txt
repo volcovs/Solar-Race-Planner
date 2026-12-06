@@ -13,5 +13,4 @@ psycopg[binary]>=3.2.3
 geoalchemy2>=0.17.0
 ee>=0.2
 earthengine-api>=1.4
-
-
+pvlib>=0.11

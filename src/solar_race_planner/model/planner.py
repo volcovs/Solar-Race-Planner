@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import RHO, battery_energy_wh, solar_energy_wh
+from solar_race_planner.model.model import energy_wh
 
 RACE_CONFIG = Path("configs/race.bwsc.yaml")
 MODEL_NAME = "cruise_bisection_v1"
@@ -600,11 +600,27 @@ class _Simulator:
         soc = {b: inputs.start_soc for b in BANDS}
         feasible = True
 
-        def charge(net_wh: dict[Band, float]) -> None:
+        def step_energy(duration_s: float, v_ms: float, sample: WeatherSample, grade: float = 0.0):
+            """model.energy_wh for every band at once: battery change (Wh, after the charge and
+            discharge efficiencies) per band, array power (W) per band and drivetrain power (W)."""
+            e = energy_wh(
+                car,
+                duration_s,
+                v_ms,
+                [sample.ghi[b] for b in BANDS],
+                sample.temp_c,
+                headwind_ms=sample.headwind_ms,
+                grade=grade,
+            )
+            hours = duration_s / 3600.0
+            battery_wh = {b: float(e.battery_wh[i]) for i, b in enumerate(BANDS)}
+            array_w = {b: float(e.in_wh[i]) / hours for i, b in enumerate(BANDS)}
+            return battery_wh, array_w, float(e.out_wh) / hours
+
+        def charge(battery_wh: dict[Band, float]) -> None:
             nonlocal feasible
             for b in BANDS:
-                wh = net_wh[b]
-                soc[b] = min(soc[b] + (wh * car.battery.charge_eff if wh > 0 else wh) / cap_wh, 1.0)
+                soc[b] = min(soc[b] + battery_wh[b] / cap_wh, 1.0)
             if soc[inputs.weather] < floor - 1e-9:
                 feasible = False
 
@@ -616,7 +632,7 @@ class _Simulator:
                 mid = t + dt / 2
                 if not windows_only or self._in_charging_window(mid):
                     sample = weather.at(point, mid, shift)
-                    charge({b: solar_energy_wh(car, sample.ghi[b], dt, sample.temp_c) for b in BANDS})
+                    charge(step_energy(dt, 0.0, sample)[0])
                 t += dt
 
         t = inputs.start_time.timestamp()
@@ -651,10 +667,9 @@ class _Simulator:
             v_ms = v_kmh / 3.6
             dt = length_m / v_ms
             sample = weather.at(point, t + dt / 2, shift)
-            used_wh = battery_energy_wh(car, length_m, v_ms, sample.headwind_ms, point.grade, RHO)
-            solar_wh = {band: solar_energy_wh(car, sample.ghi[band], dt, sample.temp_c) for band in BANDS}
-            record(a, t, v_kmh, solar_wh[inputs.weather] * 3600 / dt, used_wh * 3600 / dt)
-            charge({band: solar_wh[band] - used_wh for band in BANDS})
+            battery_wh, array_w, motor_w = step_energy(dt, v_ms, sample, point.grade)
+            record(a, t, v_kmh, array_w[inputs.weather], motor_w)
+            charge(battery_wh)
             t += dt
             moving_s += dt
 
