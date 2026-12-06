@@ -191,11 +191,17 @@ there to the finish, in the `/plan` shape above. Its first stop is the re-plan p
 | `soc` | number | Battery state of charge then, 0–1 |
 | `car` | object | The car profile, as in `configs/car.reference.yaml` (see below) |
 
-## `data/forecasts/forecast.parquet` (v2)
+## `data/forecasts/forecast_<issue_time>.parquet` (v2)
 
 Multi-model, multi-point weather forecast sampled along the route from the Open-Meteo Forecast API.
 Parquet, one row per `(point_id, time_utc, model)`. Produced by `OpenMeteoClient.fetch_forecast`,
-which returns this table as a DataFrame.
+which returns this table as a DataFrame; `forecast_contract.write_forecast` (WX-08) saves it as one
+file per forecast issue, `forecast_<issue_time>.parquet`, e.g. `forecast_20250824T000000Z.parquet`
+(the oldest `issue_time_utc` in it). Called `forecast.parquet` elsewhere in this document.
+
+**Checking a file:** `python -m solar_race_planner.ingest.forecast_contract validate <files>` exits
+non-zero on any schema error (CI runs it on a generated sample). `SCHEMAS` in
+`ingest/forecast_contract.py` is this table as code; change both together.
 
 v2 added `model_run_utc` and switched the client from a single `model` string to `models`
 (default: `ecmwf_ifs`, `gfs_seamless`, `icon_seamless`, `ukmo_seamless`).
@@ -217,6 +223,31 @@ v2 added `model_run_utc` and switched the client from a single `model` string to
 | `model_run_utc` | timestamp (UTC, unit `s`) | Model run initialization time from Open-Meteo's static `meta.json` (`NaT` if unavailable) |
 | `issue_time_utc` | timestamp (UTC, unit `s`) | When this batch was **fetched** (cache time for cached batches) |
 | `request_url` | string | Full Open-Meteo request URL used to produce the row |
+
+**Required and allowed values** (what the validator checks):
+
+| Column | Required | Missing values | Allowed |
+|---|---|---|---|
+| `point_id`, `model`, `request_url` | yes | no | text |
+| `time_utc`, `issue_time_utc` | yes | no | UTC timestamp |
+| `model_run_utc` | yes (v2) | yes (`NaT`) | UTC timestamp |
+| `step_minutes` | yes | no | `15` or `60` |
+| `shortwave_radiation`, `direct_normal_irradiance`, `diffuse_radiation` | yes | yes (`NaN`) | 0–1500 W/m² |
+| `wind_speed_10m` | yes | yes | 0–100 m/s |
+| `wind_gusts_10m` | yes | yes | 0–150 m/s |
+| `wind_direction_10m` | yes | yes | 0–360° |
+| `temperature_2m` | yes | yes | −60–60 °C |
+| `cloud_cover` | yes | yes | 0–100 % |
+| `<weather variable>_p10`, `_p50`, `_p90` (WX-04) | no | yes | the variable's range; p10 ≤ p50 ≤ p90 |
+| `km` (historical files, WX-05) | no | no | 0–10,000 km |
+
+Any other column is an error (a typo or an unannounced change). No two rows may share
+`(point_id, time_utc, model)`, and a file must have rows.
+
+**Versions:** the file's Parquet metadata names its contract (`solar_race_planner.contract` =
+`forecast/2`); a file without it is checked as the current version. A change of columns needs a
+version bump and a note to the team; the validator still accepts the previous version (v1: no
+`model_run_utc`), so old readers keep working for one version.
 
 **Notes:**
 - **Model set & missing variables:** Default models are `ecmwf_ifs` (9 km HRES), `gfs_seamless`,
