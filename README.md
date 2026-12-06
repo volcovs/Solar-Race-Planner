@@ -29,6 +29,7 @@ Build the data (network required; outputs go to `data/`, which is git-ignored):
 python -m solar_race_planner.ingest.route      # race route from OpenStreetMap → data/route/route.parquet
 python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, speed limits, towns → data/route/segments.parquet, control_stops.parquet
 python -m solar_race_planner.ingest.forecast_points   # points to forecast (every ~15 km + stops, towns, wind hazards) → data/route/forecast_points.parquet
+python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet   # check forecast files against the contract (exits 1 on an error)
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 ```
 

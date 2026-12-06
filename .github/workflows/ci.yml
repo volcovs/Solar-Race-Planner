@@ -17,6 +17,10 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
+      - name: Forecast files follow the contract (WX-08)
+        run: |
+          python -m solar_race_planner.ingest.forecast_contract sample --out "$RUNNER_TEMP/forecasts"
+          python -m solar_race_planner.ingest.forecast_contract validate "$RUNNER_TEMP"/forecasts/forecast_*.parquet
 
   frontend:
     runs-on: ubuntu-latest
