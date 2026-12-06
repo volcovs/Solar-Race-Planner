@@ -11,7 +11,7 @@ data/
   route/control_stops.parquet  control stops on the route (DAT-03)
   route/raw/overpass.json      cached OpenStreetMap download (roads)
   route/raw/places.json        cached OpenStreetMap download (towns along the route)
-  forecasts/                   (later tickets)
+  forecasts/historical/        forecasts as issued for the reference race (WX-05): evening_before, morning_of
   stations/stations.parquet    BoM solar stations along the route (DAT-10)
   stations/solar.parquet       their daily solar exposure for the reference race window
   stations/raw/                BoM station list (cached) and the daily .zip files saved by hand

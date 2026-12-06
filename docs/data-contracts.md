@@ -357,6 +357,39 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/historical/{evening_before,morning_of}.parquet` (v1)
+
+What the forecast said at the time, for every hour of the reference race window
+(`reference_race` in the race config: BWSC 2025 ± 4 weeks), at the forecast points
+(`data/route/forecast_points.parquet`, WX-02). Built by
+`python -m solar_race_planner.ingest.historical_forecasts` (WX-05) for back-tests. One row per
+`(point_id, time_utc)`, one model (default `best_match`, `--model` to change). **The columns and
+units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
+
+| Column | Meaning here |
+|---|---|
+| `model_run_utc` | The run the value most likely came from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before `time_utc`. The archives do not say which run it was; this time never lies after the real one, so a back-test never sees a forecast before it existed |
+| `issue_time_utc` | The same as `model_run_utc` (live files: when the batch was fetched). Back-tests take it as the run time |
+| `km` | The point's route km, from `forecast_points.parquet`, to match the car's position |
+
+| File | Open-Meteo source | Lead time (`time_utc` − `model_run_utc`) |
+|---|---|---|
+| `evening_before.parquet` | Previous Runs API, `<variable>_previous_day1`: what the model predicted at least 24 h before | 24–29 h. A race day's hours (08:00–17:00 local, UTC+9:30) come from a run of the day before, known that evening |
+| `morning_of.parquet` | Historical Forecast API: the first hours of each run, stitched | 1–6 h. Slightly better than what was known at 08:00 on a race day (up to 9 h ahead for the late afternoon) |
+
+**Notes:**
+- **Say the lead time in the back-test report:** `morning_of` is optimistic; `evening_before` is the
+  fair "plan the night before" case.
+- **One file at a time:** each file holds, for a run, only the hours at its own lead (a run's hours
+  1–6 in `morning_of`, its hours 24–29 in `evening_before`). Read both together and one run seems
+  to cover hours 1–6 and 24–29 with nothing between, which interpolation would fill with invented
+  values. Short-lead back-tests (≤ 6 h) use `morning_of`; a plan made the night before uses
+  `evening_before`.
+- **Specific runs** (a run by its start time) are not available for 2025 from Open-Meteo, so the
+  morning cutoff cannot be matched exactly.
+- **Caching:** raw JSON under `data/forecasts/historical/raw/`, kept for good (the archives do not
+  change). The window is asked for 14 days and 60 points at a time.
+
 ## API: `POST /scenarios` (draft)
 
 The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers
