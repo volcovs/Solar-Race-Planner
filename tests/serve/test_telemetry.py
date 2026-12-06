@@ -19,6 +19,7 @@ from solar_race_planner.storage.access import (
     get_latest_telemetry,
     get_recent_telemetry,
     insert_route_segments,
+    save_telemetry_reading,
 )
 from solar_race_planner.storage.db import Base, get_db
 
@@ -279,3 +280,98 @@ def test_csv_drop_ingestion_handles_missing_and_empty_folders(db_session, tmp_pa
     empty_dir = tmp_path / "empty_drop"
     empty_dir.mkdir()
     assert ingest_telemetry_drop_dir(db_session, empty_dir) == 0
+
+
+def test_resolve_position_from_km_picks_nearest_segment(db_session):
+    insert_route_segments(
+        db_session,
+        [
+            {"segment_index": 100, "km": 10.0, "latitude": -12.5, "longitude": 130.9},
+            {"segment_index": 200, "km": 20.0, "latitude": -12.6, "longitude": 131.0},
+        ],
+    )
+
+    # Below first segment -> picks km=10.0
+    r_below = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 0, tzinfo=UTC),
+            "km": 5.0,
+            "battery_soc": 0.9,
+            "array_power_w": 700.0,
+        },
+    )
+    assert r_below.latitude == pytest.approx(-12.5)
+    assert r_below.longitude == pytest.approx(130.9)
+
+    # Between segments, closer to lower (12.0 vs 10.0 / 20.0) -> picks km=10.0
+    r_lower = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 1, tzinfo=UTC),
+            "km": 12.0,
+            "battery_soc": 0.9,
+            "array_power_w": 700.0,
+        },
+    )
+    assert r_lower.latitude == pytest.approx(-12.5)
+
+    # Between segments, closer to upper (18.0 vs 10.0 / 20.0) -> picks km=20.0
+    r_upper = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 2, tzinfo=UTC),
+            "km": 18.0,
+            "battery_soc": 0.9,
+            "array_power_w": 700.0,
+        },
+    )
+    assert r_upper.latitude == pytest.approx(-12.6)
+
+    # Above last segment -> picks km=20.0
+    r_above = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 3, tzinfo=UTC),
+            "km": 50.0,
+            "battery_soc": 0.9,
+            "array_power_w": 700.0,
+        },
+    )
+    assert r_above.latitude == pytest.approx(-12.6)
+
+
+def test_resolve_position_from_gps_bbox_and_fallback(db_session):
+    insert_route_segments(
+        db_session,
+        [
+            {"segment_index": 0, "km": 0.0, "latitude": -12.46, "longitude": 130.84},
+            {"segment_index": 1500, "km": 150.0, "latitude": -13.50, "longitude": 131.20},
+        ],
+    )
+
+    # Within ±0.1° bounding box of km=0.0
+    r_near = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 0, tzinfo=UTC),
+            "latitude": -12.48,
+            "longitude": 130.85,
+            "battery_soc": 0.9,
+            "array_power_w": 700.0,
+        },
+    )
+    assert r_near.km == pytest.approx(0.0)
+
+    # Beyond ±0.1° of any segment -> falls back to full SQL nearest lookup
+    r_far = save_telemetry_reading(
+        db_session,
+        {
+            "recorded_at": datetime(2026, 11, 15, 8, 5, tzinfo=UTC),
+            "latitude": -13.80,
+            "longitude": 131.50,
+            "battery_soc": 0.88,
+            "array_power_w": 750.0,
+        },
+    )
+    assert r_far.km == pytest.approx(150.0)
