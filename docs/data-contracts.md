@@ -413,6 +413,37 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
+
+What the forecast said at the time, for every hour of the reference race window
+(`reference_race` in the race config: BWSC 2025 ± 4 weeks), at the forecast points
+(`data/route/forecast_points.parquet`, WX-02). Built by
+`python -m solar_race_planner.ingest.historical_forecasts` (WX-05) for back-tests. One row per
+`(point_id, time_utc)`, one model (default `best_match`, `--model` to change). **The columns and
+units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
+
+| Column | Meaning here |
+|---|---|
+| `model_run_utc` | The run the value most likely came from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before `time_utc`. The archives do not say which run it was |
+| `issue_time_utc` | When that run was public: `model_run_utc` + the model's publish delay (GFS, ICON 5 h; UKMO 6 h; ECMWF and `best_match` 8 h; `--publish-delay-hours` to change). Back-tests take it as "known from", so they never use a forecast before it was published (live files: when the batch was fetched) |
+| `km` | The point's route km, from `forecast_points.parquet`, to match the car's position |
+
+| Folder | Open-Meteo source | Lead from the run's start | Lead from publication (`time_utc` − `issue_time_utc`, `best_match`) |
+|---|---|---|---|
+| `evening_before/` | Previous Runs API, `<variable>_previous_day1`: what the model predicted at least 24 h before | 24–29 h | 16–21 h: the plan made the night before |
+| `morning_of/` | Historical Forecast API: the first hours of each run, stitched | 1–6 h | below 0: published after the hour it forecasts. A best case, close to what happened, not a forecast anyone could plan with |
+
+**Notes:**
+- **One folder per file, never read together:** each holds, for a run, only the hours at its own
+  lead. Read together, one run would seem to cover hours 1–6 and 24–29, and interpolation would
+  invent the hours between. Readers that take every `*.parquet` in a folder get one variant only.
+- **Say the lead time in the back-test report.** The publish delays are the upper end of what the
+  providers take, so a back-test errs on the safe side.
+- **Specific runs** (a run by its start time) are not available for 2025 from Open-Meteo, so a
+  morning cutoff cannot be matched exactly.
+- **Caching:** raw JSON under `data/forecasts/historical/raw/`, kept for good (the archives do not
+  change). The window is asked for 14 days and 60 points at a time.
+
 ## API: `POST /scenarios` (draft)
 
 The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers
