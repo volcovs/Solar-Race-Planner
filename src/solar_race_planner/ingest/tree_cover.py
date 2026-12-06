@@ -59,27 +59,37 @@ def _fwd_wgs84(
     lon: np.ndarray, lat: np.ndarray, bearing_deg: np.ndarray | float, distance_m: np.ndarray | float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Advance `(lon, lat)` along `bearing_deg` by `distance_m` on WGS84."""
+    lon_b, lat_b, bear_b, dist_b = np.broadcast_arrays(
+        np.asarray(lon, dtype=float),
+        np.asarray(lat, dtype=float),
+        np.asarray(bearing_deg, dtype=float),
+        np.asarray(distance_m, dtype=float),
+    )
+    if lon_b.size == 0:
+        return np.empty_like(lon_b, dtype=float), np.empty_like(lat_b, dtype=float)
+
     try:
         from pyproj import Geod
 
-        out_lon, out_lat, _ = Geod(ellps="WGS84").fwd(lon, lat, bearing_deg, distance_m)
-        return np.asarray(out_lon, dtype=float), np.asarray(out_lat, dtype=float)
+        out_lon, out_lat, _ = Geod(ellps="WGS84").fwd(
+            lon_b.ravel(), lat_b.ravel(), bear_b.ravel(), dist_b.ravel()
+        )
+        return (
+            np.asarray(out_lon, dtype=float).reshape(lon_b.shape),
+            np.asarray(out_lat, dtype=float).reshape(lat_b.shape),
+        )
     except ImportError:
-        lat_arr = np.asarray(lat, dtype=float)
-        lon_arr = np.asarray(lon, dtype=float)
-        az = np.radians(np.asarray(bearing_deg, dtype=float))
-        dist = np.asarray(distance_m, dtype=float)
-
-        phi = np.radians(lat_arr)
+        phi = np.radians(lat_b)
+        az = np.radians(bear_b)
         sin_phi = np.sin(phi)
         denom = 1.0 - _WGS84_E2 * sin_phi * sin_phi
         m_radius = _WGS84_A * (1.0 - _WGS84_E2) / (denom**1.5)
         n_radius = _WGS84_A / np.sqrt(denom)
 
-        d_north = dist * np.cos(az)
-        d_east = dist * np.sin(az)
-        new_lat = lat_arr + np.degrees(d_north / m_radius)
-        new_lon = lon_arr + np.degrees(d_east / (n_radius * np.cos(phi)))
+        d_north = dist_b * np.cos(az)
+        d_east = dist_b * np.sin(az)
+        new_lat = lat_b + np.degrees(d_north / m_radius)
+        new_lon = lon_b + np.degrees(d_east / (n_radius * np.cos(phi)))
         return new_lon, new_lat
 
 

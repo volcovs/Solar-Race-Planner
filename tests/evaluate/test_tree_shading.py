@@ -168,6 +168,50 @@ def test_evaluate_shading_effect_measures_keep_vs_drop():
     assert should_keep_shading(summary_drop, model="clear_sky", subset="shaded_low_sun") is False
 
 
+def test_shading_backtest_table_skips_out_of_range_valid_times_without_nan_error(monkeypatch):
+    segments = pd.DataFrame(
+        {
+            "km_start": [0.0, 100.0],
+            "km_end": [100.0, 200.0],
+            "lat": [-20.0, -21.0],
+            "lon": [134.0, 134.0],
+            "tree_frac": [0.5, 0.5],
+        }
+    )
+    times = pd.date_range("2025-08-24 00:00", periods=4, freq="30min", tz="UTC")
+    sky_df = pd.DataFrame(
+        {
+            "ghi_w_m2": [500.0, 500.0, 800.0, 800.0],
+            "dhi_w_m2": [100.0, 100.0, 150.0, 150.0],
+            "dni_w_m2": [400.0, 400.0, 700.0, 700.0],
+            "elevation_deg": [10.0, 15.0, 35.0, 45.0],
+        },
+        index=times,
+    )
+    monkeypatch.setattr(
+        "solar_race_planner.evaluate.tree_shading.clear_sky_components",
+        lambda t, lat, lon, decimals=1: sky_df.reindex(t),
+    )
+    telemetry = pd.DataFrame(
+        {
+            "time_utc": times,
+            "km": [10.0, 50.0, 90.0, 130.0],
+            "speed_kmh": [80.0] * 4,
+            "array_w": [
+                array_power_w(CAR, 340.0),
+                array_power_w(CAR, 340.0),
+                array_power_w(CAR, 800.0),
+                array_power_w(CAR, 800.0),
+            ],
+        }
+    )
+    # 01:00 + 60min and 01:30 + 60min are beyond telemetry end -> reindex produces NaNs that must be skipped
+    table = shading_backtest_table(telemetry, segments, CAR, leads=(30, 60))
+    assert len(table) == 5
+    assert table["clear_sky_shaded_w"].notna().all()
+    assert table["clear_sky_unshaded_w"].notna().all()
+
+
 def test_shading_backtest_command_evaluates_exploring_days_and_respects_locked(tmp_path, capsys):
     pytest.importorskip("pvlib")
     from solar_race_planner.evaluate.baselines import route_position

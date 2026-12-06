@@ -290,41 +290,67 @@ def shading_backtest_table(
     frames = []
     for lead in leads:
         valid = issues + pd.Timedelta(minutes=lead)
+        valid_obs = tel.array_w.reindex(valid)
+        valid_inc = include.reindex(valid, fill_value=False)
         valid_ghi = sky.ghi_w_m2.reindex(valid)
-        valid_elev = sky.elevation_deg.reindex(valid).fillna(0.0)
-        valid_tree = tel_tree_frac.reindex(valid).fillna(0.0)
-        valid_dhi = sky.dhi_w_m2.reindex(valid).fillna(0.0)
-        valid_dni = sky.dni_w_m2.reindex(valid).fillna(0.0)
+        valid_elev = sky.elevation_deg.reindex(valid)
+        valid_tree = tel_tree_frac.reindex(valid)
+        keep = valid_obs.notna() & valid_inc & valid_ghi.notna() & valid_elev.notna() & valid_tree.notna()
+        keep_arr = keep.to_numpy()
+        if not keep_arr.any():
+            continue
 
-        cs_unshaded = array_power_w(car, valid_ghi)
+        kept_issues = issues[keep_arr]
+        kept_valid = valid[keep_arr]
+        kept_ghi = valid_ghi.to_numpy()[keep_arr]
+        kept_elev = valid_elev.to_numpy()[keep_arr]
+        kept_tree = valid_tree.to_numpy()[keep_arr]
+        kept_dhi = sky.dhi_w_m2.reindex(kept_valid).fillna(0.0).to_numpy()
+        kept_dni = sky.dni_w_m2.reindex(kept_valid).fillna(0.0).to_numpy()
+
+        cs_unshaded = array_power_w(car, kept_ghi)
         cs_shaded = shaded_array_power_w(
             car,
-            valid_ghi,
-            tree_frac=valid_tree,
-            sun_elevation_deg=valid_elev,
-            dhi_w_m2=valid_dhi,
-            dni_w_m2=valid_dni,
+            kept_ghi,
+            tree_frac=kept_tree,
+            sun_elevation_deg=kept_elev,
+            dhi_w_m2=kept_dhi,
+            dni_w_m2=kept_dni,
             shading=active_shading,
         )
         frames.append(
             pd.DataFrame(
                 {
-                    "issue_time_utc": issues,
+                    "issue_time_utc": kept_issues,
                     "lead_minutes": lead,
-                    "time_utc": valid,
-                    "km": tel.km.reindex(valid).to_numpy(),
-                    "observed_w": tel.array_w.reindex(valid).to_numpy(),
-                    "include": include.reindex(valid, fill_value=False).to_numpy(),
-                    "elevation_deg": valid_elev.to_numpy(),
-                    "tree_frac": valid_tree.to_numpy(),
-                    "clear_sky_unshaded_w": cs_unshaded.to_numpy(),
-                    "clear_sky_shaded_w": cs_shaded.to_numpy(),
+                    "time_utc": kept_valid,
+                    "km": tel.km.reindex(kept_valid).to_numpy(),
+                    "observed_w": valid_obs.to_numpy()[keep_arr],
+                    "include": valid_inc.to_numpy()[keep_arr],
+                    "elevation_deg": kept_elev,
+                    "tree_frac": kept_tree,
+                    "clear_sky_unshaded_w": cs_unshaded,
+                    "clear_sky_shaded_w": cs_shaded,
                 }
             )
         )
 
+    if not frames:
+        cols = [
+            "issue_time_utc",
+            "lead_minutes",
+            "time_utc",
+            "km",
+            "observed_w",
+            "include",
+            "elevation_deg",
+            "tree_frac",
+            "clear_sky_unshaded_w",
+            "clear_sky_shaded_w",
+        ]
+        return pd.DataFrame(columns=cols)
+
     table = pd.concat(frames, ignore_index=True)
-    table = table[table.observed_w.notna() & table.include].reset_index(drop=True)
     if forecast is not None:
         fc_unshaded, fc_shaded = forecast_array_power_pair(
             forecast,

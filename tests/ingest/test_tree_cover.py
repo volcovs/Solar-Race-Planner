@@ -38,6 +38,28 @@ def _sample_segments() -> pd.DataFrame:
     )
 
 
+def test_fwd_wgs84_broadcasts_scalars_to_matching_geod_arrays(monkeypatch):
+    import sys
+
+    seen_shapes: list[tuple[tuple[int, ...], ...]] = []
+
+    class FakeGeod:
+        def __init__(self, ellps: str):
+            assert ellps == "WGS84"
+
+        def fwd(self, lon, lat, az, dist):
+            seen_shapes.append((lon.shape, lat.shape, az.shape, dist.shape))
+            if not (len(lon) == len(lat) == len(az) == len(dist)):
+                raise RuntimeError("Array lengths are not the same.")
+            return lon + 0.0001, lat + 0.0001, az
+
+    monkeypatch.setitem(sys.modules, "pyproj", SimpleNamespace(Geod=FakeGeod))
+    out_lon, out_lat = _fwd_wgs84(np.array([132.0, 132.1]), np.array([-14.0, -14.1]), 90.0, 20.0)
+    assert out_lon.shape == (2,)
+    assert out_lat.shape == (2,)
+    assert seen_shapes == [((2,), (2,), (2,), (2,))]
+
+
 def test_segment_corridor_covers_narrow_20m_band():
     lon, lat = 132.0, -14.0
     corridor = segment_corridor(lon, lat, heading_deg=0.0, length_m=100.0)
