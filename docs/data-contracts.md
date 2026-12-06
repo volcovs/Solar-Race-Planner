@@ -234,6 +234,31 @@ v2 added `model_run_utc` and switched the client from a single `model` string to
 - **Model forecasts, not observations:** all values are numerical weather prediction output, not measurements.
 - **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
 
+## Weather per segment at arrival time (v1)
+
+Not a file: what `SegmentWeather(forecast, points, segments, model=None).interpolate(segment_ids,
+arrival_times)` returns (`solar_race_planner.ingest.interpolate`, WX-06), for the energy model and the
+optimiser. Build `SegmentWeather` once from a forecast table (live `forecast.parquet` or the historical
+files), `forecast_points.parquet` and `segments.parquet`; each call is a few NumPy operations
+(~10 ms for the whole route). One row per `(segment_id, arrival time)` given, in that order.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `segment_id` | int | As given |
+| `time_utc` | timestamp (UTC) | The arrival time (naive times are taken as UTC) |
+| `km` | float64 | The segment's middle, where it is placed between forecast points |
+| every forecast variable | float64 | Same names and units as `forecast.parquet` (`shortwave_radiation`, `temperature_2m`, `wind_direction_10m`, ..., and quantile columns if present) |
+| `extrapolated` | bool | The arrival time lies before the forecast's first step or after its last, so the nearest step's value was held |
+
+- **Time:** linear between steps. Irradiance (GHI, DNI, DHI) is a mean and `wind_gusts_10m` a maximum
+  over the preceding step, so those values (and their quantiles) sit at the step's middle; the other
+  variables sit on the step's time.
+- **Space:** between the two forecast points either side of the segment's middle, inverse-distance
+  weighted along the route (linear in km). Before the first or after the last point, that point's value.
+- **Wind direction** is averaged as a direction (unit vectors): 350° and 10° give 0°.
+- **Missing values:** a value missing at a neighbour (a variable the model does not give) stays NaN.
+- **One model at a time:** pass `model` when the forecast holds several; it refuses to mix them.
+
 ## `data/evaluation/baselines.parquet` (v1)
 
 Baseline array-power forecasts for the reference race, written by
