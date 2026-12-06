@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from solar_race_planner import __version__
-from solar_race_planner.serve.routers import jobs, live, plan, route, strategy, weather
+from solar_race_planner.serve.routers import plan, route, telemetry, weather
 
 # OpenAPI documentation tags metadata
 tags_metadata = [
@@ -34,6 +34,10 @@ tags_metadata = [
         "name": "Jobs",
         "description": "Background optimisation jobs, stored in the database and polled for their result.",
     },
+    {
+        "name": "Telemetry",
+        "description": "Live vehicle telemetry ingestion and latest-state retrieval.",
+    },
 ]
 
 app = FastAPI(
@@ -56,7 +60,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[o for o in cors_origins if o],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization", "X-Telemetry-Token"],
 )
 
 
@@ -70,6 +74,7 @@ def health() -> dict:
 app.include_router(route.router, prefix="/api/v1")
 app.include_router(weather.router, prefix="/api/v1")
 app.include_router(plan.router, prefix="/api/v1")
+app.include_router(telemetry.router, prefix="/api/v1")
 
 # The web app's endpoints are served at the root, where it calls them (frontend/src/lib/api.ts)
 # and where `status_url` points: route, plan and forecast reads, jobs, re-plan and scenarios.

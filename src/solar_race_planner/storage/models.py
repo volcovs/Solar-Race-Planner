@@ -134,13 +134,13 @@ class TelemetryReading(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    km: Mapped[float] = mapped_column(Float, index=True)
-    latitude: Mapped[float] = mapped_column(Float)
-    longitude: Mapped[float] = mapped_column(Float)
-    speed_kmh: Mapped[float] = mapped_column(Float)
+    km: Mapped[float | None] = mapped_column(Float, index=True, nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    speed_kmh: Mapped[float | None] = mapped_column(Float, nullable=True)
     battery_soc: Mapped[float] = mapped_column(Float)
     array_power_w: Mapped[float] = mapped_column(Float)
-    motor_power_w: Mapped[float] = mapped_column(Float)
+    motor_power_w: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class Job(Base):
