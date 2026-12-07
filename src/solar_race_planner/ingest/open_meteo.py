@@ -3,7 +3,7 @@ import json
 import math
 import time
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +12,21 @@ from typing import Any, Literal, Self
 import httpx
 import numpy as np
 import pandas as pd
+
+from solar_race_planner.ingest.open_meteo_ensemble import (
+    DEFAULT_ENSEMBLE_MODELS,
+    ENSEMBLE_VARIABLES,
+    OPEN_METEO_ENSEMBLE_URL,
+    attach_quantiles,
+    estimate_ensemble_weight,
+    members_matrix,
+    quantile_frame,
+    resolve_model_suffixes,
+    split_member_columns,
+)
+from solar_race_planner.ingest.open_meteo_ensemble import (
+    OUTPUT_COLUMNS as ENSEMBLE_OUTPUT_COLUMNS,
+)
 
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 OPEN_METEO_METADATA_BASE_URL = "https://api.open-meteo.com/data"
@@ -36,7 +51,7 @@ MODEL_METADATA_DOMAINS: dict[str, str] = {
     "ecmwf_ifs": "ecmwf_ifs",
     "ecmwf_ifs025": "ecmwf_ifs025",
     "gfs_seamless": "ncep_gfs013",
-    "icon_seamless": "dwd_icon",
+    "icon_seamless": "dwd_icon_global_native",
     "ukmo_seamless": "ukmo_global_deterministic_10km",
 }
 
@@ -90,11 +105,13 @@ class OpenMeteoClient:
         http_client: httpx.Client | None = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
+        ensemble_base_url: str = OPEN_METEO_ENSEMBLE_URL,
     ) -> None:
         if max_weight_per_minute is not None and max_weight_per_minute <= 0:
             raise ValueError("max_weight_per_minute must be positive")
 
         self.base_url = base_url
+        self.ensemble_base_url = ensemble_base_url
         self.metadata_base_url = metadata_base_url.rstrip("/")
         self.cache_dir = cache_dir
         self.cache_ttl_seconds = cache_ttl_seconds
@@ -203,6 +220,202 @@ class OpenMeteoClient:
                 )
 
         return pd.concat(frames, ignore_index=True)
+
+    def fetch_forecast_with_quantiles(
+        self,
+        points: Sequence[RoutePoint],
+        *,
+        headings: Mapping[str, float] | None = None,
+        models: Sequence[str] = DEFAULT_MODELS,
+        ensemble_models: Sequence[str] = DEFAULT_ENSEMBLE_MODELS,
+        resolution: Resolution = "hourly",
+        forecast_days: int = 7,
+        min_members: int = 10,
+        key_aliases: Mapping[str, str] | None = None,
+        use_cache: bool = True,
+    ) -> pd.DataFrame:
+        """The deterministic forecast table with P10/P50/P90 columns next to its values.
+
+        `fetch_forecast` plus `fetch_ensemble_quantiles`, joined by `attach_quantiles`: same rows as
+        `fetch_forecast`, plus `ensemble_model`, `ensemble_issue_time_utc` and the quantile columns
+        (NaN where a model has no ensemble). With `resolution="minutely_15"` only the full hours get
+        quantiles, since ensembles are hourly.
+        """
+        forecast = self.fetch_forecast(
+            points, models=models, resolution=resolution, forecast_days=forecast_days, use_cache=use_cache
+        )
+        quantiles = self.fetch_ensemble_quantiles(
+            points,
+            models=ensemble_models,
+            headings=headings,
+            forecast_days=forecast_days,
+            min_members=min_members,
+            key_aliases=key_aliases,
+            use_cache=use_cache,
+        )
+        return attach_quantiles(forecast, quantiles)
+
+    def fetch_ensemble_quantiles(
+        self,
+        points: Sequence[RoutePoint],
+        *,
+        models: Sequence[str] = DEFAULT_ENSEMBLE_MODELS,
+        headings: Mapping[str, float] | None = None,
+        forecast_days: int = 7,
+        min_members: int = 10,
+        key_aliases: Mapping[str, str] | None = None,
+        use_cache: bool = True,
+    ) -> pd.DataFrame:
+        """Fetch ensemble members and reduce them to P10/P50/P90 per point, time and ensemble.
+
+        One row per `(point_id, time_utc, model)`, columns in `ensemble.OUTPUT_COLUMNS`; this table is
+        stored apart from `fetch_forecast`'s and joins on `(point_id, time_utc)`. Quantiles use linear
+        interpolation over the members with a value; they are NaN where fewer than `min_members` have one.
+
+        GHI (W/m², mean of the preceding hour) and wind speed (m/s) get quantiles directly. Headwind
+        (m/s, + against the car) is computed per member from speed, direction and `headings`
+        (`str(point_id)` -> travel direction in degrees, see `point_headings`) and then reduced;
+        without a heading for a point its headwind columns are NaN. Pessimistic side: P10 for GHI,
+        P90 for headwind. Missing variables or models are NaN (never 0) and emit a UserWarning.
+
+        Requests are sized by estimated weight (`max_weight_per_minute`), not by `max_requests`: an
+        ensemble call weighs much more than a deterministic one.
+        """
+        validated_models = self._validate_models(models)
+        if not points:
+            return pd.DataFrame(columns=list(ENSEMBLE_OUTPUT_COLUMNS))
+
+        per_point = estimate_ensemble_weight(
+            n_points=1,
+            n_models=len(validated_models),
+            n_variables=len(ENSEMBLE_VARIABLES),
+            forecast_days=forecast_days,
+        )
+        if self.max_weight_per_minute is None:
+            batch_size = 100
+        else:
+            batch_size = max(1, min(100, math.floor(self.max_weight_per_minute / per_point)))
+        batches = [points[i : i + batch_size] for i in range(0, len(points), batch_size)]
+
+        frames: list[pd.DataFrame] = []
+        missing_by_model: dict[str, list[str]] = {}
+        pending_pacing_delay = 0.0
+
+        for batch in batches:
+            df_batch, fetched_from_network, batch_missing = self._fetch_ensemble_batch(
+                batch=batch,
+                models=validated_models,
+                headings=headings or {},
+                forecast_days=forecast_days,
+                min_members=min_members,
+                key_aliases=key_aliases,
+                use_cache=use_cache,
+                pacing_delay_before_fetch=pending_pacing_delay,
+            )
+            frames.append(df_batch)
+            for model_name, missing_vars in batch_missing.items():
+                missing_by_model.setdefault(model_name, missing_vars)
+
+            if fetched_from_network and self.max_weight_per_minute is not None:
+                weight = per_point * len(batch)
+                pending_pacing_delay = 60.0 * (weight / self.max_weight_per_minute)
+
+        for model_name, missing_vars in missing_by_model.items():
+            missing_str = ", ".join(missing_vars)
+            warnings.warn(
+                f"Ensemble {model_name!r} is missing variable(s): {missing_str}; filled with NaN.",
+                UserWarning,
+                stacklevel=2,
+            )
+        return pd.concat(frames, ignore_index=True)
+
+    def _fetch_ensemble_batch(
+        self,
+        *,
+        batch: Sequence[RoutePoint],
+        models: Sequence[str],
+        headings: Mapping[str, float],
+        forecast_days: int,
+        min_members: int,
+        key_aliases: Mapping[str, str] | None,
+        use_cache: bool,
+        pacing_delay_before_fetch: float,
+    ) -> tuple[pd.DataFrame, bool, dict[str, list[str]]]:
+        params = {
+            "latitude": ",".join(f"{p.lat:.5f}" for p in batch),
+            "longitude": ",".join(f"{p.lon:.5f}" for p in batch),
+            "hourly": ",".join(ENSEMBLE_VARIABLES),
+            "models": ",".join(models),
+            "forecast_days": str(forecast_days),
+            "timezone": "UTC",
+            "wind_speed_unit": "ms",
+        }
+        request = self._client.build_request("GET", self.ensemble_base_url, params=params)
+        request_url = str(request.url)
+
+        # Ensemble metadata domains are not mapped, so no model run time is stored (None for all).
+        payload, issue_time_utc, _, fetched_from_network = self._get_or_fetch_payload(
+            request=request,
+            request_url=request_url,
+            models=models,
+            get_run_times=lambda: {m: None for m in models},
+            use_cache=use_cache,
+            pacing_delay_before_fetch=pacing_delay_before_fetch,
+        )
+
+        items = payload if isinstance(payload, list) else [payload]
+        if len(items) != len(batch):
+            raise ValueError(f"Expected {len(batch)} location results from Open-Meteo, got {len(items)}")
+
+        frames: list[pd.DataFrame] = []
+        missing_by_model: dict[str, list[str]] = {}
+        for point, item in zip(batch, items, strict=True):
+            if "hourly" not in item:
+                raise KeyError(f"'hourly' missing from ensemble response for point {point.point_id!r}")
+            block: dict[str, Any] = item["hourly"]
+            times = pd.DatetimeIndex(pd.to_datetime(block["time"], utc=True).as_unit("s"))
+            n_steps = len(times)
+
+            grouped = split_member_columns(block, ENSEMBLE_VARIABLES)
+            suffixes = {suffix for per_var in grouped.values() for suffix in per_var}
+            mapping = resolve_model_suffixes(suffixes, models, key_aliases) if suffixes else {}
+
+            for model_name in models:
+                members: dict[str, dict[int, Any]] = {var: {} for var in ENSEMBLE_VARIABLES}
+                for var in ENSEMBLE_VARIABLES:
+                    for suffix, series_by_member in grouped[var].items():
+                        if mapping.get(suffix) == model_name:
+                            members[var].update(series_by_member)
+
+                wind_ids = sorted(set(members["wind_speed_10m"]) | set(members["wind_direction_10m"]))
+                ghi = members_matrix(members["shortwave_radiation"], n_steps)
+                speed = members_matrix(members["wind_speed_10m"], n_steps, wind_ids)
+                direction = members_matrix(members["wind_direction_10m"], n_steps, wind_ids)
+
+                for var, arr in (
+                    ("shortwave_radiation", ghi),
+                    ("wind_speed_10m", speed),
+                    ("wind_direction_10m", direction),
+                ):
+                    if arr.size == 0 or np.isnan(arr).all():
+                        missing_by_model.setdefault(model_name, []).append(var)
+
+                heading = headings.get(str(point.point_id))
+                frames.append(
+                    quantile_frame(
+                        point_id=str(point.point_id),
+                        times=times,
+                        model=model_name,
+                        ghi=ghi,
+                        speed=speed,
+                        direction=direction,
+                        heading_deg=None if heading is None else float(heading),
+                        min_members=min_members,
+                        issue_time_utc=issue_time_utc,
+                        request_url=request_url,
+                    )
+                )
+        return pd.concat(frames, ignore_index=True), fetched_from_network, missing_by_model
 
     @staticmethod
     def _validate_models(models: Sequence[str]) -> list[str]:

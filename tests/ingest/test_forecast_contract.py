@@ -8,6 +8,7 @@ import pytest
 
 from solar_race_planner.ingest.forecast_contract import (
     METADATA_KEY,
+    VERSION,
     file_version,
     main,
     sample_forecast,
@@ -100,7 +101,7 @@ def test_the_writer_names_the_file_by_its_oldest_issue_time(tmp_path):
 
     assert path.name == "forecast_20250823T234000Z.parquet"
     assert validate_file(path) == []
-    assert file_version(path) == 2
+    assert file_version(path) == VERSION
     pd.testing.assert_frame_equal(pd.read_parquet(path), table.reset_index(drop=True), check_dtype=False)
 
 
