@@ -34,6 +34,13 @@ python -m solar_race_planner.ingest.stations   # BoM solar stations along the ro
 python -m solar_race_planner.ingest.historical_forecasts  # forecasts as issued for the reference race → data/forecasts/historical/{evening_before,morning_of}/ (needs the forecast points, WX-02)
 ```
 
+See the speed optimiser plan a whole race on a made-up route, next to constant speeds (no data or
+network; needs the `dev` and `model` extras). The settings are at the top of the file:
+
+```bash
+python -m solar_race_planner.model.demo.run_optimiser   # prints the plan and its stops, plots speed, battery and progress
+```
+
 Score the baseline forecasts on the reference race (needs the `model` extra and
 `data/reference/telemetry.parquet`; `--car` is the car that drove it):
 
