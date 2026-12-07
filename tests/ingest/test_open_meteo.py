@@ -20,7 +20,7 @@ DEFAULT_RUN_EPOCHS: dict[str, int] = {
     "ecmwf_ifs": 1795003200,  # 2026-11-18T12:00:00Z
     "ecmwf_ifs025": 1795003200,
     "ncep_gfs013": 1794981600,  # 2026-11-18T06:00:00Z
-    "dwd_icon": 1795003200,
+    "dwd_icon_global_native": 1795003200,
     "ukmo_global_deterministic_10km": 1794981600,
 }
 
