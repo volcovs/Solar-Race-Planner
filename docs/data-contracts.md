@@ -290,6 +290,36 @@ files), `forecast_points.parquet` and `segments.parquet`; each call is a few Num
 - **Missing values:** a value missing at a neighbour (a variable the model does not give) stays NaN.
 - **One model at a time:** pass `model` when the forecast holds several; it refuses to mix them.
 
+## Speed plan (v1)
+
+Not a file: what `optimise(car, segments, weather, rules, start_utc, start_soc)` returns
+(`solar_race_planner.model.optimiser`, MOD-06), for the plan API (`GET /plan`, `POST /replan`). It is
+the fastest plan from the first segment given to the finish with the SoC never below the car's
+`battery.min_soc`; `segments` from where the car is (re-plan) or from the start, `weather` a
+`SegmentWeather` (WX-06), `rules` the race rules (MOD-05) on the same km. Raises `ValueError` when no
+speed keeps the SoC above the floor.
+
+`Plan.segments`: one row per segment, in driving order.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `segment_id`, `km_start`, `km_end` | as in `segments.parquet` | | |
+| `speed_kmh` | float64 | km/h | Target speed: the stage's speed capped by the segment's limit and the car's top speed |
+| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end (after a night there, the next day) |
+| `soc` | float64 | 0–1 | State of charge at the segment's end |
+
+`Plan.stops`: every control stop and night, in order: `kind` (`control_stop` or `night`), `km`,
+`start_utc`, `end_utc`, `soc_start`, `soc_end` (the array charges while the pack is unsealed).
+Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the lowest on the way).
+
+- **Method:** dynamic programming over (stage, SoC bin). Stages of at most `stage_km` (15) end at every
+  control stop, clock border and the finish; one speed per stage from `speeds_kmh` (50–110 km/h, every
+  5); per SoC bin (`soc_step`, 0.5 %) only the earliest arrival is kept.
+- **Approximations:** arriving later in more sun can be better, and such a state is lost when it shares
+  a bin with an earlier one (smaller bins keep more, slower); sun and weather are read at the stage's
+  middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
+  car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
+
 ## `data/evaluation/baselines.parquet` (v1)
 
 Baseline array-power forecasts for the reference race, written by
