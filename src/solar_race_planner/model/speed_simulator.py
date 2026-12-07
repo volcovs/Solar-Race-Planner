@@ -1,6 +1,6 @@
 # Constant-speed simulator (MOD-04, walking skeleton)
 # Drive a list of segments at one constant speed and follow the battery segment by segment:
-# time, energy used, solar gained and state of charge (SoC) after each segment.
+# time, energy out (drivetrain), energy in (sun) and state of charge (SoC) after each segment.
 # Stops where the SoC would fall below the car's min_soc and reports that km.
 #
 # Where the inputs come from:
@@ -9,24 +9,29 @@
 #   segments.grade          <- rise / run, + uphill (DEM ticket, not built yet: 0 until then)
 #   segments.headwind_ms    <- wind at the car, + against it (MOD-03, model/wind.py)
 #   ghi_w_m2, temp_c        <- forecast; one value for the whole run in this first version
-#                              (ghi = global horizontal irradiance: how strong the sun is, W/m^2)
+#                              (ghi = global horizontal irradiance: how strong the sun is, W/m^2;
+#                              temp_c = air temperature)
 #
-# Formulas come from model.py; nothing is computed twice here.
+# No clock yet, so no sun position: the GHI is taken as the irradiance on the flat array, which is
+# what a flat array gets. The energy of every segment comes from model.py (MOD-02) in one call;
+# this file only follows the SoC.
 
 from dataclasses import dataclass
 
 import pandas as pd
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import battery_energy_wh, segment_time_s, solar_energy_wh
+from solar_race_planner.model.model import segment_energy_wh
 
 # Defaults when the caller doesn't give a value
 DEFAULT_START_SOC = 1.0  # battery full at the start
 DEFAULT_GHI_W_M2 = 800.0  # sunny midday in the outback
-DEFAULT_TEMP_C = 25.0  # the temperature the array efficiency is rated at
+DEFAULT_TEMP_C = 25.0  # air temperature
 
 SEGMENT_COLUMNS = ["length_m", "grade", "headwind_ms"]  # what the segments table must have
-RESULT_COLUMNS = ["km_end", "time_s", "used_wh", "solar_wh", "net_wh", "soc"]  # one row per segment
+# One row per segment. out_wh: taken by the drivetrain (- = regen); in_wh: from the array;
+# battery_wh: change in the battery (+ charges, - drains).
+RESULT_COLUMNS = ["km_end", "time_s", "out_wh", "in_wh", "battery_wh", "soc"]
 
 
 @dataclass(frozen=True)
@@ -66,7 +71,16 @@ def simulate_constant_speed(
     if not car.battery.min_soc <= start_soc <= 1:
         raise ValueError(f"start_soc {start_soc} is outside {car.battery.min_soc} .. 1")
 
-    v_ms = speed_kmh / 3.6
+    lengths_m = segments["length_m"].to_numpy(dtype=float)
+    energy = segment_energy_wh(
+        car,
+        lengths_m,
+        speed_kmh / 3.6,
+        poa_w_m2=ghi_w_m2,
+        temp_air_c=temp_c,
+        headwind_ms=segments["headwind_ms"].to_numpy(dtype=float),
+        grade=segments["grade"].to_numpy(dtype=float),
+    )
     capacity_wh = car.battery.capacity_wh
     min_soc = car.battery.min_soc
 
@@ -74,12 +88,10 @@ def simulate_constant_speed(
     km = 0.0
     time_s = 0.0
     soc = start_soc
-    for seg in segments.itertuples(index=False):
-        t = segment_time_s(seg.length_m, v_ms)
-        used = battery_energy_wh(car, seg.length_m, v_ms, seg.headwind_ms, seg.grade)
-        solar = solar_energy_wh(car, ghi_w_m2, t, temp_c)
-        net = used - solar  # + drains the battery
-        soc_after = min(1.0, soc - net / capacity_wh)  # a full battery takes no more
+    for i, length_m in enumerate(lengths_m):
+        t = float(energy.time_s[i])
+        battery_wh = float(energy.battery_wh[i])  # + charges, - drains
+        soc_after = min(1.0, soc + battery_wh / capacity_wh)  # a full battery takes no more
 
         if soc_after < min_soc:
             # The battery hits the floor inside this segment. At constant speed the drain is
@@ -89,21 +101,21 @@ def simulate_constant_speed(
                 speed_kmh=speed_kmh,
                 segments=pd.DataFrame(rows, columns=RESULT_COLUMNS),
                 finished=False,
-                stop_km=km + fraction * seg.length_m / 1000,
+                stop_km=km + fraction * length_m / 1000,
                 time_s=time_s + fraction * t,
                 final_soc=min_soc,
             )
 
-        km += seg.length_m / 1000
+        km += length_m / 1000
         time_s += t
         soc = soc_after
         rows.append(
             {
                 "km_end": km,
                 "time_s": time_s,  # since the start
-                "used_wh": used,
-                "solar_wh": solar,
-                "net_wh": net,
+                "out_wh": float(energy.out_wh[i]),
+                "in_wh": float(energy.in_wh[i]),
+                "battery_wh": battery_wh,
                 "soc": soc,
             }
         )

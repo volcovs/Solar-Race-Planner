@@ -12,8 +12,11 @@
 #   speed_10m_ms  <- forecast, column wind_speed_10m     (ingest/open_meteo.py)
 #   wind_from_deg <- forecast, column wind_direction_10m (ingest/open_meteo.py)
 #   heading_deg   <- segments.parquet, column heading_deg (DAT-02, ingest/segments.py)
-#   z0_m          <- roughness per segment (DAT-05, not built yet)
+#   z0_m          <- roughness per segment (DAT-05, ingest/roughness.py)
 #   height_m      <- car height; default below, later from the car profile
+
+import math
+from collections.abc import Mapping
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -22,6 +25,63 @@ FORECAST_HEIGHT_M = 10.0  # Open-Meteo always gives wind at 10 m (wind_speed_10m
 CAR_HEIGHT_M = 1.0  # roughly where a solar car feels the wind
 MIN_Z0_M = 1e-4  # smoother than open water is not physical
 MAX_Z0_FRACTION = 0.5  # cap z0 at half the height, so ln(height / z0) stays positive
+DEFAULT_Z0_M = 0.03  # open grassland fallback when no valid land-cover pixels exist
+
+# ESA WorldCover 10 m (v200, 2021) class code -> (label, aerodynamic roughness length z0 in m).
+# Literature sources:
+# - Wieringa, J. (1992), "Updating the Davenport roughness classification",
+#   J. Wind Eng. Ind. Aerodyn. 41-44, 357-368; Wieringa, J. (1993),
+#   "Representative roughness parameters for homogeneous terrain", Boundary-Layer Meteorol. 63, 323-363.
+# - World Meteorological Organization (WMO), Guide to Instruments and Methods of Observation
+#   (WMO-No. 8), Part I, Ch. 5 (Davenport roughness classification).
+WORLDCOVER_CLASSES: dict[int, tuple[str, float]] = {
+    10: ("Tree cover", 0.8),  # closed / open trees (0.5-1.0 m)
+    20: ("Shrubland", 0.1),  # scrub / low bushes
+    30: ("Grassland", 0.03),  # open flat grass
+    40: ("Cropland", 0.1),  # mature agricultural crops
+    50: ("Built-up", 0.8),  # suburban / buildings (0.5-1.0 m)
+    60: ("Bare / sparse vegetation", 0.005),  # bare soil / sand / desert pavement
+    70: ("Snow and ice", 0.001),  # smooth snow / ice
+    80: ("Permanent water", 0.0002),  # calm open water
+    90: ("Herbaceous wetland", 0.03),  # marsh / wetland grass
+    95: ("Mangroves", 0.8),  # coastal trees (0.5-1.0 m)
+    100: ("Moss and lichen", 0.01),  # very low ground cover
+}
+WORLDCOVER_Z0_M: dict[int, float] = {code: z0 for code, (_, z0) in WORLDCOVER_CLASSES.items()}
+WORLDCOVER_CLASS_NAMES: dict[int, str] = {code: name for code, (name, _) in WORLDCOVER_CLASSES.items()}
+
+
+def _valid_worldcover_weights(class_counts: Mapping[int | str, float]) -> dict[int, float]:
+    """Keep positive weights for known ESA WorldCover class codes (handles string keys from JSON/GEE)."""
+    weights: dict[int, float] = {}
+    for raw_code, raw_weight in class_counts.items():
+        try:
+            code = int(raw_code)
+            weight = float(raw_weight)
+        except (TypeError, ValueError):
+            continue
+        if code in WORLDCOVER_Z0_M and math.isfinite(weight) and weight > 0:
+            weights[code] = weights.get(code, 0.0) + weight
+    return weights
+
+
+def z0_from_class_mix(class_counts: Mapping[int | str, float]) -> float:
+    """Aggregate a WorldCover pixel/area mix to a segment z0 (m) using a weighted log-average."""
+    weights = _valid_worldcover_weights(class_counts)
+    total = sum(weights.values())
+    if total <= 0:
+        raise ValueError("class_counts contains no positive weights for known WorldCover classes")
+    mean_log_z0 = sum(w * math.log(WORLDCOVER_Z0_M[code]) for code, w in weights.items()) / total
+    return math.exp(mean_log_z0)
+
+
+def dominant_worldcover_class(class_counts: Mapping[int | str, float]) -> int | None:
+    """Return the WorldCover class code with the largest weight, or None if none are valid."""
+    weights = _valid_worldcover_weights(class_counts)
+    if not weights:
+        return None
+    # Deterministic tie-break on smallest class code when weights are equal.
+    return max(sorted(weights), key=lambda code: weights[code])
 
 
 def wind_at_height(speed_10m_ms: ArrayLike, z0_m: ArrayLike, height_m: float = CAR_HEIGHT_M) -> np.ndarray:

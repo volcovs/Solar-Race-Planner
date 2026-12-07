@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from solar_race_planner.storage.access import get_route_segments, insert_route_segments
 
-# Map from the DAT-02 segments.parquet column names to the ORM / DB column names.
+# Map from the segments.parquet column names to the ORM / DB column names.
 _PARQUET_TO_DB: dict[str, str] = {
     "segment_id": "segment_index",
     "km_start": "km",  # use the segment start as the representative km value
@@ -15,6 +15,7 @@ _PARQUET_TO_DB: dict[str, str] = {
     "lon": "longitude",
     "control_stop": "is_control_stop",
     "grade_pct": "slope_pct",
+    "z0_m": "roughness_z0",
 }
 
 # Columns produced by segments.parquet that have no DB counterpart — drop them.

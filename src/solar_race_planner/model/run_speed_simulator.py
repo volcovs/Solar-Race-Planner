@@ -3,7 +3,7 @@
 #
 #   python -m solar_race_planner.model.run_speed_simulator
 #
-# Needs matplotlib (in the dev extra: pip install -e ".[dev]").
+# Needs matplotlib and pvlib (the dev and model extras: pip install -e ".[dev,model]").
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -68,9 +68,9 @@ def segment_table(result: SimResult) -> pd.DataFrame:
             "wind m/s": inputs["headwind_ms"],
             "km": rows["km_end"],
             "time min": rows["time_s"] / 60,
-            "used Wh": rows["used_wh"],
-            "solar Wh": rows["solar_wh"],
-            "net Wh": rows["net_wh"],
+            "drive Wh": rows["out_wh"],
+            "sun Wh": rows["in_wh"],
+            "battery Wh": rows["battery_wh"],  # + charges, - drains
             "SoC %": rows["soc"] * 100,
         }
     )
