@@ -10,7 +10,7 @@ them do that without breaking each other. The schema is in `docs/data-contracts.
   renames it only once complete, so a reader never sees half a forecast.
 - `validate(table, version)` / `validate_file(path)` list every schema error; the CLI exits
   non-zero on any. A file names its version in its metadata; one without it is checked as the
-  current version. Version 1 files are still accepted (old readers keep working for one version).
+  current version. Versions 1 and 2 files are still accepted (old readers keep working).
 
 Run:
     python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet
@@ -31,7 +31,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 CONTRACT = "forecast"
-VERSION = 2
+VERSION = 3
 METADATA_KEY = b"solar_race_planner.contract"
 FILE_PATTERN = "forecast_{issue:%Y%m%dT%H%M%SZ}.parquet"
 QUANTILES = ("p10", "p50", "p90")
@@ -68,8 +68,27 @@ _V1 = (
     Column("request_url", "string"),
 )
 _V2 = (*_V1[:-2], Column("model_run_utc", "time", nullable=True), *_V1[-2:])
+# WX-04: ensemble P10/P50/P90 next to the deterministic values, hourly, from the ensemble named in
+# `ensemble_model`. All optional and nullable (models without an ensemble, 15-minute rows, uncovered times).
+ENSEMBLE_QUANTILES = (
+    ("ghi", 0, 1500),  # W/m²; P10 is the pessimistic side
+    ("wind_speed", 0, 100),  # m/s
+    ("headwind", -100, 100),  # m/s, + against the car; P90 is the pessimistic side
+)
+_ENSEMBLE = (
+    Column("ensemble_model", "string", required=False, nullable=True),
+    Column("ensemble_issue_time_utc", "time", required=False, nullable=True),
+    Column("n_members_ghi", "int", required=False, nullable=True, low=0, high=1000),
+    Column("n_members_wind", "int", required=False, nullable=True, low=0, high=1000),
+    *(
+        Column(f"{base}_{q}", "float", required=False, nullable=True, low=low, high=high)
+        for base, low, high in ENSEMBLE_QUANTILES
+        for q in QUANTILES
+    ),
+)
+_V3 = (*_V2, *_ENSEMBLE)
 OPTIONAL = (Column("km", "float", required=False, low=0, high=10_000),)  # historical files (WX-05)
-SCHEMAS: dict[int, tuple[Column, ...]] = {1: _V1 + OPTIONAL, 2: _V2 + OPTIONAL}
+SCHEMAS: dict[int, tuple[Column, ...]] = {1: _V1 + OPTIONAL, 2: _V2 + OPTIONAL, 3: _V3 + OPTIONAL}
 KEY = ("point_id", "time_utc", "model")  # one row per
 
 
@@ -81,7 +100,7 @@ def schema(version: int = VERSION) -> dict[str, Column]:
 
 
 def _quantile_column(name: str, columns: dict[str, Column]) -> Column | None:
-    """`<weather variable>_p10|_p50|_p90` (WX-04): optional, nullable, the variable's range."""
+    """`<weather variable>_p10|_p50|_p90`: optional, nullable, the variable's range."""
     match = re.fullmatch(rf"(.+)_({'|'.join(QUANTILES)})", name)
     base = columns.get(match.group(1)) if match else None
     if base is None or base not in WEATHER:
@@ -150,14 +169,14 @@ def _check_column(values: pd.Series, column: Column) -> list[str]:
 
 def _check_quantile_order(table: pd.DataFrame) -> list[str]:
     errors = []
-    for column in WEATHER:
-        names = [f"{column.name}_{q}" for q in QUANTILES]
+    for base in [*(c.name for c in WEATHER), *(b for b, _, _ in ENSEMBLE_QUANTILES)]:
+        names = [f"{base}_{q}" for q in QUANTILES]
         if not all(n in table for n in names):
             continue
         p10, p50, p90 = (pd.to_numeric(table[n], errors="coerce") for n in names)
         wrong = int(((p10 > p50) | (p50 > p90)).sum())
         if wrong:
-            errors.append(f"{column.name}: {wrong} rows with p10 > p50 or p50 > p90")
+            errors.append(f"{base}: {wrong} rows with p10 > p50 or p50 > p90")
     return errors
 
 
@@ -195,8 +214,11 @@ def write_forecast(forecast: pd.DataFrame, out_dir: Path) -> Path:
     return path
 
 
-def sample_forecast(issue: pd.Timestamp | None = None) -> pd.DataFrame:
-    """A small valid forecast (2 points, 2 models, 6 hours), for CI and tests."""
+def sample_forecast(issue: pd.Timestamp | None = None, ensemble: bool = False) -> pd.DataFrame:
+    """A small valid forecast (2 points, 2 models, 6 hours), for CI and tests.
+
+    With `ensemble=True` the `ecmwf_ifs` rows also carry ensemble quantiles (v3); `gfs_seamless` rows
+    have none, as a model without an ensemble would."""
     issue = (issue or pd.Timestamp("2025-08-24T00:00", tz="UTC")).as_unit("s")
     times = pd.date_range(issue, periods=6, freq="h", tz="UTC").as_unit("s")
     rows = [
@@ -223,6 +245,21 @@ def sample_forecast(issue: pd.Timestamp | None = None) -> pd.DataFrame:
     ]
     table = pd.DataFrame(rows)
     table["model_run_utc"] = table.model_run_utc.astype("datetime64[s, UTC]")
+    if ensemble:
+        has = table.model == "ecmwf_ifs"
+        table["ensemble_model"] = table.model.map({"ecmwf_ifs": "ecmwf_ifs025_ensemble"})
+        table["ensemble_issue_time_utc"] = pd.Series(issue, index=table.index).where(has)
+        for name in ("n_members_ghi", "n_members_wind"):
+            table[name] = pd.Series(51, index=table.index, dtype="Int32").where(has)
+        spread = {"ghi": (0.8, 1.0, 1.2), "wind_speed": (0.7, 1.0, 1.3), "headwind": (0.5, 1.0, 1.5)}
+        base_value = {
+            "ghi": table.shortwave_radiation,
+            "wind_speed": table.wind_speed_10m,
+            "headwind": pd.Series(3.0, index=table.index),
+        }
+        for base, factors in spread.items():
+            for q, factor in zip(QUANTILES, factors, strict=True):
+                table[f"{base}_{q}"] = (base_value[base] * factor).where(has)
     return table
 
 
@@ -233,10 +270,11 @@ def main(argv: Sequence[str] | None = None) -> None:
     check.add_argument("files", nargs="+", type=Path)
     sample = commands.add_parser("sample", help="write a small valid forecast file")
     sample.add_argument("--out", type=Path, required=True)
+    sample.add_argument("--ensemble", action="store_true", help="include the ensemble quantile columns (v3)")
     args = parser.parse_args(argv)
 
     if args.command == "sample":
-        print(f"Wrote {write_forecast(sample_forecast(), args.out)}")
+        print(f"Wrote {write_forecast(sample_forecast(ensemble=args.ensemble), args.out)}")
         return
     failed = 0
     for path in args.files:

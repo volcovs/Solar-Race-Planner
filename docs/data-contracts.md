@@ -193,18 +193,22 @@ there to the finish, in the `/plan` shape above. Its first stop is the re-plan p
 
 ## `data/forecasts/forecast_<issue_time>.parquet` (v2)
 
-Multi-model, multi-point weather forecast sampled along the route from the Open-Meteo Forecast API.
-Parquet, one row per `(point_id, time_utc, model)`. Produced by `OpenMeteoClient.fetch_forecast`,
-which returns this table as a DataFrame; `forecast_contract.write_forecast` (WX-08) saves it as one
-file per forecast issue, `forecast_<issue_time>.parquet`, e.g. `forecast_20250824T000000Z.parquet`
-(the oldest `issue_time_utc` in it). Called `forecast.parquet` elsewhere in this document.
+Multi-model, multi-point weather forecast sampled along the route from the Open-Meteo Forecast API, with
+the ensemble P10/P50/P90 next to the deterministic values. Parquet, one row per
+`(point_id, time_utc, model)`. Produced by `OpenMeteoClient.fetch_forecast_with_quantiles`, which returns
+this table as a DataFrame (`fetch_forecast` returns it without the last 13 columns, the ensemble block);
+`forecast_contract.write_forecast` (WX-08) saves it as one file per forecast issue,
+`forecast_<issue_time>.parquet`, e.g. `forecast_20250824T000000Z.parquet` (the oldest `issue_time_utc` in
+it). Called `forecast.parquet` elsewhere in this document.
 
 **Checking a file:** `python -m solar_race_planner.ingest.forecast_contract validate <files>` exits
 non-zero on any schema error (CI runs it on a generated sample). `SCHEMAS` in
 `ingest/forecast_contract.py` is this table as code; change both together.
 
 v2 added `model_run_utc` and switched the client from a single `model` string to `models`
-(default: `ecmwf_ifs`, `gfs_seamless`, `icon_seamless`, `ukmo_seamless`).
+(default: `ecmwf_ifs`, `gfs_seamless`, `icon_seamless`, `ukmo_seamless`). v3 added `ensemble_model`,
+`ensemble_issue_time_utc` and the ensemble quantile columns (`n_members_*`, `ghi_p*`, `wind_speed_p*`,
+`headwind_p*`); all v2 columns and rows are unchanged.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -223,6 +227,13 @@ v2 added `model_run_utc` and switched the client from a single `model` string to
 | `model_run_utc` | timestamp (UTC, unit `s`) | Model run initialization time from Open-Meteo's static `meta.json` (`NaT` if unavailable) |
 | `issue_time_utc` | timestamp (UTC, unit `s`) | When this batch was **fetched** (cache time for cached batches) |
 | `request_url` | string | Full Open-Meteo request URL used to produce the row |
+| `ensemble_model` | string, null | v3. The ensemble the quantiles on this row come from; null when the row's model has none |
+| `ensemble_issue_time_utc` | timestamp (UTC, unit `s`), null | v3. When that ensemble batch was **fetched** |
+| `n_members_ghi` | Int32 (nullable) | v3. Ensemble members with a GHI value at this step (control run included) |
+| `n_members_wind` | Int32 (nullable) | v3. Ensemble members with both a wind speed and a wind direction value at this step |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` | float | v3. Ensemble GHI quantiles, W/m²; **P10 is the pessimistic side** |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` | float | v3. Ensemble wind speed quantiles at 10 m, m/s |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` | float | v3. Ensemble wind along the route, m/s: + against the car, − behind it; **P90 is the pessimistic side** |
 
 **Required and allowed values** (what the validator checks):
 
@@ -238,16 +249,25 @@ v2 added `model_run_utc` and switched the client from a single `model` string to
 | `wind_direction_10m` | yes | yes | 0–360° |
 | `temperature_2m` | yes | yes | −60–60 °C |
 | `cloud_cover` | yes | yes | 0–100 % |
-| `<weather variable>_p10`, `_p50`, `_p90` (WX-04) | no | yes | the variable's range; p10 ≤ p50 ≤ p90 |
+| Column | Required | Missing values | Allowed |
+|---|---|---|---|
+| `<weather variable>_p10`, `_p50`, `_p90` | no | yes | the variable's range; p10 ≤ p50 ≤ p90 |
+| `ensemble_model` | no | yes | text |
+| `ensemble_issue_time_utc` | no | yes | UTC timestamp |
+| `n_members_ghi`, `n_members_wind` | no | yes | whole numbers, 0–1000 |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` (WX-04) | no | yes | 0–1500 W/m²; p10 ≤ p50 ≤ p90 |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` (WX-04) | no | yes | 0–100 m/s; p10 ≤ p50 ≤ p90 |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` (WX-04) | no | yes | −100–100 m/s; p10 ≤ p50 ≤ p90 |
 | `km` (historical files, WX-05) | no | no | 0–10,000 km |
 
 Any other column is an error (a typo or an unannounced change). No two rows may share
 `(point_id, time_utc, model)`, and a file must have rows.
 
 **Versions:** the file's Parquet metadata names its contract (`solar_race_planner.contract` =
-`forecast/2`); a file without it is checked as the current version. A change of columns needs a
-version bump and a note to the team; the validator still accepts the previous version (v1: no
-`model_run_utc`), so old readers keep working for one version.
+`forecast/3`); a file without it is checked as the current version. A change of columns needs a
+version bump and a note to the team; the validator still accepts the previous versions (v2: no
+ensemble block; v1: no `model_run_utc` either), so old readers keep working. The ensemble columns
+are an error in a file that names v2 or v1.
 
 **Notes:**
 - **Model set & missing variables:** Default models are `ecmwf_ifs` (9 km HRES), `gfs_seamless`,
@@ -263,6 +283,61 @@ version bump and a note to the team; the validator still accepts the previous ve
   request URL hash), default TTL 30 min (`cache_ttl_seconds=1800`). Between non-cached HTTP
   batches, requests are paced to stay within `max_weight_per_minute` (default `500`).
 - **Model forecasts, not observations:** all values are numerical weather prediction output, not measurements.
+- **Ensemble block (v3):** each row gets the quantiles of the ensemble of its own model family
+  (`ecmwf_ifs`/`ecmwf_ifs025` → `ecmwf_ifs025_ensemble`, `gfs_seamless` → `ncep_gefs_seamless`,
+  `icon_seamless` → `dwd_icon_seamless_eps`). Models without an ensemble (`ukmo_seamless`), times the
+  ensemble does not cover and every 15-minute row (`step_minutes = 15`: ensemble values are hourly means,
+  so they are not attached to a 15-minute mean, even at the full hour) keep `NaN` in these columns,
+  **never `0`**; `ensemble_model` is null on those rows. Source table and method:
+  `forecast_quantiles.parquet` below.
+- **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
+
+## `data/forecasts/forecast_quantiles.parquet` (v1): the ensemble table behind it
+
+Ensemble forecast reduced to P10/P50/P90, sampled at the same route points as `forecast.parquet`. Parquet,
+one row per `(point_id, time_utc, model)`, where `model` is the ensemble. Produced by
+`OpenMeteoClient.fetch_ensemble_quantiles`, which returns this table as a DataFrame; v3 above is this
+table joined to the deterministic one. It keeps `request_url` and the ensemble's own names for traceability.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `point_id` | string | | As in `forecast_points.parquet` |
+| `time_utc` | timestamp (UTC, unit `s`) | | Valid time, hourly |
+| `step_minutes` | int | min | Always `60` (no 15-minute ensemble data) |
+| `model` | string | | Ensemble requested from Open-Meteo: `ecmwf_ifs025_ensemble`, `ncep_gefs_seamless` (`dwd_icon_seamless_eps` optional) |
+| `n_members_ghi` | int32 | | Members with a GHI value at this step (control run included) |
+| `n_members_wind` | int32 | | Members with both a wind speed and a wind direction value at this step |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` | float64 | W/m² | GHI quantiles; **P10 is the pessimistic side** |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` | float64 | m/s | Wind speed at 10 m |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` | float64 | m/s | Wind along the route: + against the car, − behind it; **P90 is the pessimistic side** |
+| `issue_time_utc` | timestamp (UTC, unit `s`) | | When this batch was **fetched** (cache time for cached batches) |
+| `request_url` | string | | Full Open-Meteo request URL |
+
+**Notes:**
+- **Method:** linear interpolation (`numpy.nanquantile`) over the members of one ensemble at one step.
+  Quantiles are NaN where fewer than `min_members` (default 10) members have a value. Quantiles of
+  different ensembles are **not** combined; MOD-08 picks an ensemble (or a combination rule).
+- **Headwind** is computed per member (`speed × cos(wind_from_direction − heading)`) and then reduced,
+  so it cannot be rebuilt from the speed quantiles. `heading` is the circular mean of the segments'
+  `heading_deg` a point serves (`point_headings`, from `forecast_points.parquet` and `segments.parquet`);
+  without a heading the `headwind_*` columns are NaN. A point covers up to ~15 km, so on a bend this is
+  an average direction. Wind direction itself gets no quantiles (it is circular).
+- **Variables:** only `shortwave_radiation` (GHI), `wind_speed_10m` and `wind_direction_10m` are
+  requested. Checked on a real run (5 route points, 2 days): both `ecmwf_ifs025_ensemble` (51 members)
+  and `ncep_gefs_seamless` (31) return all three for every member, with no gaps. **Not requested, so
+  not verified:** DNI and DHI (the ticket warns ensembles may lack some irradiance variables), gusts,
+  temperature and cloud cover; `dwd_icon_seamless_eps` has not been run yet.
+- **Missing data:** variables or ensembles an API response lacks are NaN, never `0`, and emit a
+  `UserWarning`.
+- **Averaging and resolution:** GHI is the mean over the preceding hour. Ensembles are coarser than the
+  deterministic models (ECMWF IFS ensemble 0.25°, 3-hourly) and Open-Meteo converts them to hourly
+  values, so part of each series is interpolated.
+- **Hourly quantiles are not daily ones:** the P10 of each hour is not the P10 of the day's energy, and
+  P10 GHI together with P90 headwind is more pessimistic than the P10 of the battery.
+- **No history:** Open-Meteo keeps individual members for only a few days, so these quantiles cannot be
+  rebuilt for the 2025 reference race (see `docs/test-plan.md`).
+- **Weight:** about 12.2 "calls" per point and model for 3 variables and 7 days (measured: 1 point,
+  3 models = 36.6). Requests are sized by `max_weight_per_minute`, not by `max_requests`.
 - **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
 
 ## Weather per segment at arrival time (v1)
