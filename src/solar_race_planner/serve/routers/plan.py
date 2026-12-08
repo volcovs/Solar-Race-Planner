@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from solar_race_planner.serve.schemas.plan import PlanDetailOut, PlanRunRequest, PlanSummaryOut
+from solar_race_planner.serve.schemas.plan import PlanDetailOut
 from solar_race_planner.storage import access
 from solar_race_planner.storage.db import get_db
 
@@ -35,17 +35,3 @@ def get_plan_by_id(plan_id: str, db: Session = Depends(get_db)) -> PlanDetailOut
     if plan is None:
         raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
     return PlanDetailOut.model_validate(plan)
-
-
-@router.post(
-    "/run",
-    response_model=PlanSummaryOut,
-    status_code=202,
-    summary="Trigger speed plan optimization job",
-)
-def run_plan(request: PlanRunRequest, db: Session = Depends(get_db)) -> PlanSummaryOut:
-    """Trigger speed plan optimization (not yet implemented)."""
-    raise HTTPException(
-        status_code=501,
-        detail="Plan optimization is not implemented yet (SCRUM-40).",
-    )

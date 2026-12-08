@@ -1,9 +1,14 @@
 import { cumulativeKm, sliceByKm, type LonLat, type Piece } from "./geo";
 
-// Until the API serves the route (BE-04): the file exported by the route pipeline (DAT-01).
-export const ROUTE_URL = `${import.meta.env.BASE_URL}sample/route.geojson`;
+// GET /route from the API; with mocks on (the default, see lib/api.ts), the file exported by the
+// route pipeline (DAT-01), which has the same shape without the per-km `segment` features.
+export const ROUTE_URL =
+  import.meta.env.VITE_API_MOCK === "false"
+    ? `${import.meta.env.VITE_API_URL || "/api"}/route`
+    : `${import.meta.env.BASE_URL}sample/route.geojson`;
 
 export type StopKind = "start" | "control_stop" | "finish";
+const STOP_KINDS: StopKind[] = ["start", "control_stop", "finish"];
 
 export interface Stop {
   kind: StopKind;
@@ -31,7 +36,8 @@ export interface RouteFile {
   attribution?: string;
   features: {
     type: "Feature";
-    properties: { kind: "route" | StopKind; name?: string; km?: number; length_km?: number };
+    // `segment`: one km of road and its attributes (GET /route only); the map ignores them for now.
+    properties: { kind: "route" | "segment" | StopKind; name?: string; km?: number; length_km?: number };
     geometry: { type: "LineString"; coordinates: LonLat[] } | { type: "Point"; coordinates: LonLat };
   }[];
 }
@@ -50,7 +56,7 @@ export function buildRoute(file: RouteFile, stepKm = 5): RouteData {
   const cum = spherical.map((km) => km * scale);
 
   const stops: Stop[] = file.features
-    .filter((f) => f.properties.kind !== "route")
+    .filter((f) => STOP_KINDS.includes(f.properties.kind as StopKind))
     .map((f) => ({
       kind: f.properties.kind as StopKind,
       name: f.properties.name ?? "",

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from solar_race_planner.storage.models import (
     BacktestResult,
+    Job,
     Plan,
     PlanSegment,
     RouteSegment,
@@ -141,6 +142,16 @@ def get_forecasts(
     return session.execute(stmt).scalars().all()
 
 
+def get_forecasts_between(session: Session, start: datetime, end: datetime) -> Sequence[WeatherForecast]:
+    """All forecast points valid between `start` and `end` (UTC), for planning over that window."""
+    stmt = (
+        select(WeatherForecast)
+        .where(WeatherForecast.valid_time >= _as_utc(start), WeatherForecast.valid_time <= _as_utc(end))
+        .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
+    )
+    return session.execute(stmt).scalars().all()
+
+
 def save_plan(session: Session, plan_data: dict, segments_data: list[dict]) -> Plan:
     """Save a generated plan and its segments."""
     plan = Plan(**plan_data)
@@ -248,6 +259,119 @@ def save_telemetry_reading(session: Session, reading_data: dict) -> TelemetryRea
     session.commit()
     session.refresh(reading)
     return reading
+
+
+def create_job(session: Session, kind: str, request: dict) -> Job:
+    job = Job(kind=kind, status="queued", request=request)
+    session.add(job)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def mark_job_running(session: Session, job_id: str) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+    job.status = "running"
+    job.started_at = datetime.now(UTC)
+    job.error = None
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def complete_job(session: Session, job_id: str, result: dict, plan_id: str | None = None) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+    job.status = "completed"
+    job.result = result
+    job.plan_id = plan_id
+    job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def fail_job(session: Session, job_id: str, error: str) -> Job | None:
+    job = get_job(session, job_id)
+    if job is None:
+        return None
+
+    job.status = "failed"
+    job.error = error[:1000]
+    job.completed_at = datetime.now(UTC)
+    session.commit()
+    session.refresh(job)
+    return job
+
+
+def get_job(session: Session, job_id: str) -> Job | None:
+    stmt = select(Job).where(Job.id == job_id)
+    return session.execute(stmt).scalars().first()
+
+
+def fail_job_if_interrupted(session: Session, job: Job, process_started_at: datetime) -> Job:
+    """A job still queued or running that was accepted before this process started was cut off by a
+    restart: nothing will finish it, so record it as failed rather than leave it polling forever."""
+    if job.status in {"queued", "running"} and _as_utc(job.created_at) < _as_utc(process_started_at):
+        return fail_job(session, job.id, "Interrupted by a server restart. Please run it again.") or job
+    return job
+
+
+# Read views for the web app (SCRUM-39): cheap "has this changed?" checks and latest-only queries.
+
+
+def route_version(session: Session) -> tuple:
+    """Changes whenever route segments are added, removed or re-cut."""
+    row = session.execute(
+        select(func.count(RouteSegment.id), func.max(RouteSegment.segment_index), func.max(RouteSegment.km))
+    ).one()
+    return tuple(row)
+
+
+def latest_forecast_issue(session: Session) -> datetime | None:
+    """When the newest stored forecast was issued (UTC), or None without forecasts."""
+    issued = session.execute(select(func.max(WeatherForecast.issued_at))).scalar()
+    return _as_utc(issued) if issued is not None else None
+
+
+def forecast_version(session: Session) -> tuple:
+    """Changes whenever forecast rows are added or removed, even within the newest issue."""
+    row = session.execute(select(func.count(WeatherForecast.id), func.max(WeatherForecast.id))).one()
+    return tuple(row)
+
+
+def get_forecasts_issued_at(session: Session, issued_at: datetime) -> Sequence[WeatherForecast]:
+    """Every forecast point of one issue, ordered by km and valid time."""
+    # SQLite keeps naive datetimes: match both spellings of the same instant.
+    utc = _as_utc(issued_at)
+    stmt = (
+        select(WeatherForecast)
+        .where(WeatherForecast.issued_at.in_([utc, utc.replace(tzinfo=None)]))
+        .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
+    )
+    return session.execute(stmt).scalars().all()
+
+
+def get_plan_segments(session: Session, plan_id: str) -> Sequence[PlanSegment]:
+    stmt = select(PlanSegment).where(PlanSegment.plan_id == plan_id).order_by(PlanSegment.km.asc())
+    return session.execute(stmt).scalars().all()
+
+
+def get_plan_job_result(session: Session, plan_id: str) -> dict | None:
+    """The web app's plan payload stored by the job that made `plan_id`, if a job made it."""
+    stmt = (
+        select(Job.result)
+        .where(Job.plan_id == plan_id, Job.status == "completed")
+        .order_by(desc(Job.completed_at))
+    )
+    return session.execute(stmt).scalars().first()
+
+
+def latest_plan_id(session: Session) -> str | None:
+    return session.execute(select(Plan.id).order_by(desc(Plan.created_at))).scalars().first()
 
 
 def get_latest_telemetry(session: Session) -> TelemetryReading | None:

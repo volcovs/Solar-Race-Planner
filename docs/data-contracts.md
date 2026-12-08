@@ -146,11 +146,38 @@ automated downloads; the command lists the stations still missing). One row per
   reproducing, modifying or supplying the data without written permission, so the files stay in
   `data/` (git-ignored); see `docs/bwsc-facts.md`.
 
-## API: `GET /plan` and `GET /forecast` (draft)
+## API: `GET /route`, `GET /route/segments`
 
-What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
-both from `frontend/src/mocks/` with made-up numbers; build it with `VITE_API_MOCK=false` to
-call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+The map's route (SCRUM-39), served from `route_segments`. GeoJSON (`application/geo+json`),
+coordinates `[lon, lat]` in EPSG:4326, rounded to 5 decimals. 404 while the database has no route.
+
+`/route`: a FeatureCollection with an `attribution` and `bin_km` (1). Features, by `properties.kind`:
+
+| `kind` | Geometry | Properties |
+|---|---|---|
+| `route` | LineString | `length_km`. The whole route through segment midpoints, simplified (Douglas-Peucker, ~50 m) |
+| `start`, `control_stop`, `finish` | Point | `name`, `km` (route km) |
+| `segment` | LineString | One per km, in order: `km_start`, `km_end`, mean `elevation_m` and `slope_pct`, `heading_deg` (circular mean), `speed_limit_kmh` (the lowest in the km), `roughness_z0` (the highest), `control_stop_name` (null without one). Each starts where the previous one ends |
+
+The `route` and stop features are the shape of `public/sample/route.geojson` (`RouteFile` in
+`frontend/src/lib/route.ts`).
+
+`/route/segments?start_km=&end_km=`: every 100 m segment in that window (at most 200 km; 422
+otherwise), as Point features with all `route_segments` columns. For detail where the map needs it.
+
+## API: `GET /plan` and `GET /forecast`
+
+What the race timeline (FE-03) and the map read; served since SCRUM-39. The frontend still
+answers them from `frontend/src/mocks/` by default; build or run it with `VITE_API_MOCK=false`
+to call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+
+Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
+`result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `provenance`, ...); a
+plan that no job made is rebuilt from `plans` / `plan_segments` with the reference car's `min_soc`.
+
+**Caching:** each response is built once per data version (latest plan, newest forecast issue,
+route) and kept in memory; repeats are served gzipped with an `ETag` (`If-None-Match` gives 304)
+and `Cache-Control: max-age=30`. A finished plan job clears the cache.
 
 JSON with one array per quantity ("columns"), all the same length and ordered by km. Times
 are ISO 8601 UTC strings.
@@ -173,10 +200,12 @@ are ISO 8601 UTC strings.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `model`, `issue_time_utc` | string | Which forecast |
-| `km` | number[] | Samples along the route |
-| `ghi_w_m2` | number[] | Global horizontal irradiance, W/m² |
+| `model`, `issue_time_utc` | string | Which forecast: its `source` and the newest `issued_at`. Only that issue is used |
+| `plan_id` | string | The plan whose times it is sampled at |
+| `km`, `time_utc` | number[], string[] | Samples along the route: the plan's own km and planned times |
+| `ghi_w_m2` | number[] | Global horizontal irradiance (P50), W/m² |
 | `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
+| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm, as in the planner |
 
 ## API: `POST /replan` (draft)
 
