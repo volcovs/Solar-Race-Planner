@@ -4,6 +4,7 @@ Served at the root, where frontend/src/lib/api.ts calls them. Each response is b
 data version and kept in serve.cache, so a repeat request costs one small version query.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -82,6 +83,24 @@ def get_latest_plan(request: Request, db: Session = Depends(get_db)) -> Response
     if plan_id is None:
         raise HTTPException(status_code=404, detail="No plan in the database yet.")
     return cached_response(request, responses.get("plan", plan_id, lambda: _plan_or_404(db, plan_id)))
+
+
+@router.get(
+    "/forecast/status",
+    summary="How old the forecast being served is",
+    description=(
+        "When the newest stored forecast was issued (its model run) and its age in hours, with or "
+        "without a plan, so the web app can show a banner when it is stale (WX-07). Both are null "
+        "before the first forecast. The refresh (`ingest.forecast_refresh`) keeps the last good one "
+        "when a fetch fails."
+    ),
+)
+def get_forecast_status(db: Session = Depends(get_db)) -> dict:
+    issued_at = access.latest_forecast_issue(db)
+    if issued_at is None:
+        return {"issue_time_utc": None, "age_hours": None}
+    age_hours = (datetime.now(UTC) - issued_at).total_seconds() / 3600
+    return {"issue_time_utc": issued_at.isoformat().replace("+00:00", "Z"), "age_hours": round(age_hours, 2)}
 
 
 @router.get(

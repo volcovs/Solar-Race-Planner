@@ -547,6 +547,29 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/live/` and `GET /forecast/status` (v1)
+
+The forecast being served, refreshed after every model run by
+`python -m solar_race_planner.ingest.forecast_refresh` (WX-07; `--loop` to keep going):
+
+- `forecast_<issue_time>.parquet`: each refresh's forecast, as in `forecast_<issue_time>.parquet` above
+  (one model, default `ecmwf_ifs`, with its ensemble's quantile columns), written only once validated.
+- `latest.json`: the last good forecast, moved in one rename only after the file is written and the
+  database updated: `file`, `issued_at` (ISO 8601 UTC, the model run), `rows` (database rows),
+  `written_at`.
+- the database table `weather_forecasts` gets the same forecast, one row per point and hour at the
+  point's route km, all in one transaction; `issued_at` is the model run (the fetch time if unknown).
+  The newest 8 issues are kept. Rows missing GHI, wind or temperature are left out; a missing band is 0.
+
+A failed or invalid fetch, or a database error, changes none of these: the last good forecast stays
+served. A refresh that finds the same model run again stores nothing, except that it puts the last
+good forecast back into a database that lost it (a new or reset one). Storing an issue replaces any
+rows of the same issue, so it is never duplicated.
+
+`GET /forecast/status` (no plan needed): `{"issue_time_utc": "2025-08-24T00:00:00Z", "age_hours": 5.2}`,
+the newest stored issue and its age now; both `null` before the first forecast. The web app's banner
+(FE-09) can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
+
 ## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
 
 What the forecast said at the time, for every hour of the reference race window
