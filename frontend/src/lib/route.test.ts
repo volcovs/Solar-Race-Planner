@@ -23,6 +23,16 @@ describe("buildRoute", () => {
     expect(route.segments.at(-1)!.kmEnd).toBeCloseTo(333.6, 9);
   });
 
+  it("ignores the API's per-km segment features, which are not stops", () => {
+    const segment = {
+      type: "Feature" as const,
+      properties: { kind: "segment" as const },
+      geometry: { type: "LineString" as const, coordinates: [[1, 0], [1.01, 0]] as [number, number][] },
+    };
+    const withSegments = buildRoute({ ...file, features: [...file.features, segment] }, 50);
+    expect(withSegments.stops).toEqual(route.stops);
+  });
+
   it("rejects a file without a route line", () => {
     const noLine = { ...file, features: file.features.filter((f) => f.properties.kind !== "route") };
     expect(() => buildRoute(noLine)).toThrow("no route line");

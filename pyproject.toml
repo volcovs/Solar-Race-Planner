@@ -42,7 +42,7 @@ gee = [
 # Solar physics and ML (MOD-*, AI-*).
 model = [
     "pvlib>=0.11",
-    "lightgbm>=4.5",
+    "lightgbm>=4.5,<4.7",  # 4.7.0 crashes on Windows in LGBM_DatasetSetField (access violation)
     "scikit-learn>=1.5",
     "scipy>=1.13",
 ]

@@ -34,6 +34,13 @@ python -m solar_race_planner.ingest.stations   # BoM solar stations along the ro
 python -m solar_race_planner.ingest.historical_forecasts  # forecasts as issued for the reference race → data/forecasts/historical/{evening_before,morning_of}/ (needs the forecast points, WX-02)
 ```
 
+See the speed optimiser plan a whole race on a made-up route, next to constant speeds (no data or
+network; needs the `dev` and `model` extras). The settings are at the top of the file:
+
+```bash
+python -m solar_race_planner.model.demo.run_optimiser   # prints the plan and its stops, plots speed, battery and progress
+```
+
 Score the baseline forecasts on the reference race (needs the `model` extra and
 `data/reference/telemetry.parquet`; `--car` is the car that drove it):
 
@@ -129,6 +136,9 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 
 | File | What |
 |---|---|
+| [README_STATUS.md](README_STATUS.md) | Current project status & integration guide |
+| [README_JOBS_SCENARIOS.md](README_JOBS_SCENARIOS.md) | Background jobs, live re-plan & scenarios guide |
+| [README_HOW_IT_WORKS.md](README_HOW_IT_WORKS.md) | How the project works end to end, how satellite data is used, self-check questions |
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |
