@@ -145,6 +145,7 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 | [docs/test-plan.md](docs/test-plan.md) | Locked test days and how models are scored |
 | [docs/model-card.md](docs/model-card.md) | What each model predicts, is trained on, its error and limits |
 | [docs/deployment.md](docs/deployment.md) | Hosting on Northflank |
+| [docs/demo-setup.md](docs/demo-setup.md) | Demo environment, seeding and offline checklist |
 | [docs/bwsc-facts.md](docs/bwsc-facts.md) | The competition |
 
 ## Data and licences

@@ -15,8 +15,9 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Ensure PostGIS extension is available
-    op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    # Ensure PostGIS extension is available on PostgreSQL
+    if op.get_context().dialect.name == "postgresql":
+        op.execute("CREATE EXTENSION IF NOT EXISTS postgis")
 
     # 1. Route segments
     op.create_table(
