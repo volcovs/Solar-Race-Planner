@@ -122,13 +122,24 @@ export function currentCar(): CarProfile {
     let profile = REFERENCE_CAR;
     try {
       const parsed = raw ? JSON.parse(raw) : null;
-      if (parsed && Object.keys(validate(parsed)).length === 0) profile = parsed;
+      if (parsed && Object.keys(validate(parsed)).length === 0) profile = profileOnly(parsed);
     } catch {
       // Unreadable: the reference car.
     }
     cache = { raw, profile };
   }
   return cache.profile;
+}
+
+/** The profile's own fields only: the planner rejects a car with any other key. */
+function profileOnly(p: CarProfile): CarProfile {
+  const pick = <T extends object>(from: T, keys: (keyof T)[]) =>
+    Object.fromEntries(keys.map((k) => [k, from[k]])) as T;
+  return {
+    ...pick(p, ["name", "mass_kg", "cda_m2", "crr", "drivetrain_eff", "max_speed_kmh"]),
+    array: pick(p.array, ["area_m2", "efficiency", "temp_coeff_per_c"]),
+    battery: pick(p.battery, ["capacity_wh", "min_soc", "charge_eff", "discharge_eff"]),
+  };
 }
 
 /** Save (or, with no profile, forget) this browser's car. */

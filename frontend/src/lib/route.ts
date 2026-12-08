@@ -1,11 +1,11 @@
 import { cumulativeKm, sliceByKm, type LonLat, type Piece } from "./geo";
 
-// GET /route from the API; with mocks on (the default, see lib/api.ts), the file exported by the
+// GET /route from the API; with VITE_API_MOCK=true (see lib/api.ts), the file exported by the
 // route pipeline (DAT-01), which has the same shape without the per-km `segment` features.
 export const ROUTE_URL =
-  import.meta.env.VITE_API_MOCK === "false"
-    ? `${import.meta.env.VITE_API_URL || "/api"}/route`
-    : `${import.meta.env.BASE_URL}sample/route.geojson`;
+  import.meta.env.VITE_API_MOCK === "true"
+    ? `${import.meta.env.BASE_URL}sample/route.geojson`
+    : `${import.meta.env.VITE_API_URL || "/api"}/route`;
 
 export type StopKind = "start" | "control_stop" | "finish";
 const STOP_KINDS: StopKind[] = ["start", "control_stop", "finish"];

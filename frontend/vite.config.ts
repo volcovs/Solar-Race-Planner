@@ -67,6 +67,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
+      // Pages run on the in-browser stand-ins (mocks/), so no backend is needed; lib/api.test.ts
+      // checks the calls to the real API.
+      env: { VITE_API_MOCK: "true" },
       // Node 25+ has its own localStorage, which hides jsdom's browser one in tests.
       execArgv: ["--no-experimental-webstorage"],
     },
