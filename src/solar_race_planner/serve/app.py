@@ -6,7 +6,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from solar_race_planner import __version__
-from solar_race_planner.serve.routers import plan, plan_export, route, telemetry, weather
+from solar_race_planner.serve.routers import (
+    jobs,
+    live,
+    plan,
+    plan_export,
+    route,
+    strategy,
+    telemetry,
+    weather,
+)
 
 # OpenAPI documentation tags metadata
 tags_metadata = [
