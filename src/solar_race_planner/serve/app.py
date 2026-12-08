@@ -6,7 +6,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from solar_race_planner import __version__
-from solar_race_planner.serve.routers import jobs, live, plan, route, strategy, telemetry, weather
+from solar_race_planner.serve.routers import (
+    jobs,
+    live,
+    plan,
+    plan_export,
+    route,
+    strategy,
+    telemetry,
+    weather,
+)
 
 # OpenAPI documentation tags metadata
 tags_metadata = [
@@ -74,6 +83,7 @@ def health() -> dict:
 app.include_router(route.router, prefix="/api/v1")
 app.include_router(weather.router, prefix="/api/v1")
 app.include_router(plan.router, prefix="/api/v1")
+app.include_router(plan_export.router, prefix="/api/v1")
 app.include_router(telemetry.router, prefix="/api/v1")
 
 # The web app's endpoints are served at the root, where it calls them (frontend/src/lib/api.ts)
