@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { CursorCard } from "../components/map/CursorCard";
 import { LayerPicker, type LayerLoad } from "../components/map/LayerPicker";
 import { MapPanel } from "../components/map/MapPanel";
@@ -53,6 +54,16 @@ export function MapPage() {
   const fromMap = useCallback((km: number | null) => setCursor(km === null ? null : { km, from: "map" }), []);
   const fromTimeline = useCallback((km: number | null) => setCursor(km === null ? null : { km, from: "timeline" }), []);
   const pick = useCallback((km: number) => route && setSelectedId(segmentAtKm(route, km)?.id ?? null), [route]);
+  // /map?km=… (a km linked from the assistant): show it on the map and the timeline. Keyed on the
+  // location, so the same link clicked again shows it again.
+  const location = useLocation();
+  useEffect(() => {
+    const km = Number(new URLSearchParams(location.search).get("km") ?? NaN);
+    if (!route || !Number.isFinite(km)) return;
+    const clamped = Math.min(Math.max(km, 0), route.lengthKm);
+    setCursor({ km: clamped, from: "assistant" });
+    setSelectedId(segmentAtKm(route, clamped)?.id ?? null);
+  }, [route, location.key, location.search]);
 
   return (
     <div className="flex flex-1 flex-col">

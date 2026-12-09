@@ -113,8 +113,13 @@ export function RouteMap({ route, selectedId, onSelect, cursorKm, onCursor, over
       latest.current.onCursor(km);
     });
 
+    // MapLibre follows window resizes only; hiding the timeline resizes the map without one.
+    const resized = new ResizeObserver(() => map.resize());
+    resized.observe(container.current!);
+
     mapRef.current = map;
     return () => {
+      resized.disconnect();
       map.remove();
       mapRef.current = null;
     };
