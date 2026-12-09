@@ -1,10 +1,22 @@
 # BWSC race rules and route. km values: 2025 BWSC Route Notes V1.0 (docs/bwsc-facts.md [12]).
 # Coordinates: route notes for the start; OpenStreetMap features for the other places.
 name: bwsc-2025-route
+
+# Race rules (ticket MOD-05): solar_race_planner.model.race_rules. Times are the local clock where
+# the car is. Values: 2027 Event Regulations (docs/bwsc-facts.md §3–4).
 driving_window: ["08:00", "17:00"]
-control_stop_minutes: 30
-# Battery packs are sealed overnight (19:15–06:15)
+# Driving on after the window closes (to reach a place to camp) delays the next morning's start:
+# `penalty_within` min per min for the first `allowance_minutes`, then `penalty_beyond` min per min.
+end_of_day: {allowance_minutes: 10, penalty_within: 1, penalty_beyond: 2}
+control_stop_minutes: 30   # counted inside the driving window only; late in the day, the rest next morning
+# Battery packs are sealed overnight (19:15–06:15). A stopped car may charge from its array in these
+# windows and in the driving window.
 static_charging_windows: [["06:15", "08:00"], ["17:00", "19:15"]]
+# Local clock, north to south; each zone ends at `until_km`. In August both are UTC+9:30; from the
+# first Sunday in October South Australia is on daylight saving (UTC+10:30).
+clock:
+  - {region: Northern Territory, until_km: 1788, timezone: Australia/Darwin}  # NT/SA border, approx.
+  - {region: South Australia, timezone: Australia/Adelaide}
 
 # lat/lon only where the stop is off the highway or at a known venue; those become route
 # waypoints and are checked against their official km. Stops without them are on the highway.
@@ -30,6 +42,24 @@ route:
     - {name: Darwin, lat: -12.44, lon: 130.88, radius_m: 15000}
     - {name: Adelaide, lat: -34.85, lon: 138.60, radius_m: 15000}
 
+forecast_points:
+  spacing_km: 15            # longest gap between points; 10-20
+  min_gap_km: 5             # skip hazards/towns closer than this to a stronger point
+  max_offroute_m: 3000
+  towns:                    # approximate coordinates, used only to find the km along the route
+    - {name: Pine Creek, lat: -13.82, lon: 131.83}
+    - {name: Mataranka, lat: -14.92, lon: 133.07}
+    - {name: Daly Waters, lat: -16.26, lon: 133.37}
+    - {name: Elliott, lat: -17.56, lon: 133.54}
+    - {name: Ti Tree, lat: -22.13, lon: 133.41}
+    - {name: Kulgera, lat: -25.84, lon: 133.31}
+    - {name: Marla, lat: -27.31, lon: 133.62}
+    - {name: Pimba, lat: -31.25, lon: 136.81}
+    - {name: Port Wakefield, lat: -34.18, lon: 138.16}
+  hazards:                  # official km from the route notes
+    - {name: Ghan railway overpass (high cross winds), km: 1140}
+
+    
 # Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
 # OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
 # default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.

@@ -6,11 +6,9 @@ import { PlanDiff } from "../components/replan/PlanDiff";
 import { getPlan, replan } from "../lib/api";
 import { nearestKm } from "../lib/geo";
 import { raceTimeToUtc, zoneLabel, type PlanResponse, type ReplanRequest } from "../lib/plan";
-import { loadRoute, type RouteData } from "../lib/route";
+import { loadRoute, ROUTE_URL, type RouteData } from "../lib/route";
 import { useOnline } from "../lib/useOnline";
 
-// Until the API serves the route (BE-04): the file exported by the route pipeline (DAT-01).
-const ROUTE_URL = `${import.meta.env.BASE_URL}sample/route.geojson`;
 const FAR_FROM_ROUTE_KM = 5;
 
 interface Fields {

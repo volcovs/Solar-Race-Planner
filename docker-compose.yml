@@ -19,6 +19,17 @@ services:
     ports: ["8000:8000"]
     depends_on: [db]
 
+  forecast:
+    # Refreshes the forecast after every model run and keeps the last good one (WX-07).
+    build: .
+    command: python -m solar_race_planner.ingest.forecast_refresh --loop
+    environment:
+      SRP_DATABASE_URL: postgresql://srp:srp@db:5432/srp
+      SRP_DATA_DIR: /data
+    volumes: [./data:/data]
+    depends_on: [db, api]
+    restart: unless-stopped
+
   frontend:
     image: node:22-alpine
     working_dir: /app

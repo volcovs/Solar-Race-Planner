@@ -19,6 +19,12 @@ dependencies = [
     "pandas>=2.2",
     "pyarrow>=18",
     "httpx>=0.28",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "psycopg[binary]>=3.2",
+    "geoalchemy2>=0.17",
+    "fpdf2>=2.8",
+    "tzdata>=2024.1"
 ]
 
 [project.optional-dependencies]
@@ -36,13 +42,14 @@ gee = [
 # Solar physics and ML (MOD-*, AI-*).
 model = [
     "pvlib>=0.11",
-    "lightgbm>=4.5",
+    "lightgbm>=4.5,<4.7",  # 4.7.0 crashes on Windows in LGBM_DatasetSetField (access violation)
     "scikit-learn>=1.5",
     "scipy>=1.13",
 ]
 dev = [
     "pytest>=8.3",
     "ruff==0.17.4",  # exact: each release can change the format CI checks against
+    "matplotlib>=3.9",  # plots in local demo scripts (model/run_speed_simulator.py)
 ]
 
 [tool.setuptools.packages.find]
@@ -62,3 +69,4 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008"]  # FastAPI Depends() in function defaults is the documented pattern

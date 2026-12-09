@@ -1,8 +1,78 @@
 # Deployment
 
-TBD - To Be Decided
+The production demo is hosted on **Northflank** using student cloud credits.
+The entire stack can also run completely offline on a laptop via `docker compose up`.
 
-## Secrets
+---
+
+## 1. Architecture on Northflank
+
+| Component | Northflank Service Type | Details |
+|---|---|---|
+| **Database** | PostgreSQL Addon | Managed PostgreSQL with PostGIS extension |
+| **API** | Deployment Service | Python 3.12 + FastAPI container running `solar_race_planner.serve.app` |
+| **Frontend** | Static Site / Web Service | React + Vite single page application |
+
+---
+
+## 2. Database Setup (Northflank Postgres + PostGIS)
+
+1. **Addon Creation**:
+   - In your Northflank project, create a **PostgreSQL** addon.
+   - PostGIS is supported on Northflank PostgreSQL.
+
+2. **Connecting API to Postgres (Environment Variables & Secrets)**:
+   - In Northflank, go to the **`api` service** -> **Environment**.
+   - Either link the PostgreSQL addon directly or add the environment variable:
+     ```bash
+     SRP_DATABASE_URL=${POSTGRES_URI}
+     ```
+     *(Or paste the connection string: `postgresql://<user>:<password>@<host>:<port>/<dbname>?sslmode=require` as a secret).*
+   - **Important**: The database connection string contains credentials. **Never commit it to git or push it in code.** It must exist only in Northflank's Environment Variables / Secrets.
+
+3. **Schema Migrations**:
+   - When the `api` container boots, it automatically runs `alembic upgrade head`.
+   - The initial migration (`001_initial_schema.py`) executes:
+     ```sql
+     CREATE EXTENSION IF NOT EXISTS postgis;
+     ```
+     and creates all required tables and spatial indexes.
+
+---
+
+## 3. GitHub Actions CI/CD (`.github/workflows/deploy.yml`)
+
+When changes are merged into `main`:
+1. **Test job**: Runs CI tests (`pytest`, `ruff check`, `npm test`).
+2. **Build job**: Triggers Northflank build via Northflank API using `NORTHFLANK_API_TOKEN` and `NORTHFLANK_PROJECT_ID`.
+3. **Smoke test**: Polls `${API_URL}/health` to verify the deployment is live and healthy.
+
+---
+
+## 4. Forecast refresh (WX-07)
+
+`python -m solar_race_planner.ingest.forecast_refresh` fetches the forecast along the route (ECMWF IFS
+with its ensemble's P10/P50/P90), validates it (WX-08), writes `data/forecasts/live/forecast_<issue>.parquet`,
+stores it in `weather_forecasts` and only then moves `data/forecasts/live/latest.json`. A failed or
+invalid fetch changes nothing, so the API keeps serving the last good forecast; `GET /forecast/status`
+says how old it is. It needs `data/route/forecast_points.parquet` and `segments.parquet` (under
+`SRP_DATA_DIR`) and the database (`SRP_DATABASE_URL`).
+
+**Laptop (offline race setup):** `docker compose up` starts the `forecast` service, which runs it with
+`--loop`: shortly after every model run (ECMWF runs start at 00/06/12/18 UTC and are public about 8 h
+later, so at 02/08/14/20 UTC), retrying every 30 min while there is no signal or no new run.
+
+**Northflank (hosted demo):** create a **Cron Job** service from the same image, linked to the
+PostgreSQL addon like the `api` service (`SRP_DATABASE_URL`), with:
+- schedule `5 2,8,14,20 * * *` (UTC);
+- command `python -m solar_race_planner.ingest.forecast_refresh` (one refresh; exits 1 if it failed);
+- `SRP_DATA_DIR` pointing at a volume that holds `route/forecast_points.parquet` and `route/segments.parquet`
+  (the image does not contain `data/`), and keeps `forecasts/live/` between runs.
+
+
+---
+
+## 5. Plan explainer (AI-05): secrets
 
 | Variable | Service | What |
 |---|---|---|
@@ -11,7 +81,7 @@ TBD - To Be Decided
 Set the key as a **secret runtime variable** on the API service in Northflank, never in the repo, an image
 or a build argument. Without it, the explainer gives canned offline answers.
 
-## Settings
+### Settings
 
 | Variable | Service | What |
 |---|---|---|

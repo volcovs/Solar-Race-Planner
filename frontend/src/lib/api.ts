@@ -6,8 +6,9 @@ import type { ForecastResponse, PlanResponse, ReplanRequest, Scenario } from "./
 // Deployed builds set VITE_API_URL to the API URL; in dev, /api is proxied to localhost:8000.
 const BASE = import.meta.env.VITE_API_URL || "/api";
 
-// The API has no /plan, /forecast, /replan or /scenarios yet (BE-04, BE-05): until it does, they come from
-// src/mocks. Build with VITE_API_MOCK=false to call the real ones.
+// The API serves /route, /plan, /forecast, /replan and /scenarios; /layers is still mocked only. Mocks
+// stay the default until it is, so the app works without a backend: build or run with
+// VITE_API_MOCK=false to call the real API (lib/route.ts reads the same flag for the route).
 const MOCK_API = import.meta.env.VITE_API_MOCK !== "false";
 
 export interface Health {

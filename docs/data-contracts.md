@@ -3,8 +3,12 @@
 Freeze these by the end of week 1. Changing a column after that needs a version
 bump and a note in the team channel.
 
-All tables are (Geo)Parquet, rasters are COGs. Times are UTC. Distances are km
-from the start line.
+All tables are stored in PostGIS / (Geo)Parquet, rasters are COGs. Times are UTC. Distances are km
+from the start line (Darwin).
+
+---
+
+# Part 1: GeoParquet & Raw Data Files
 
 ## `data/route/route.parquet` (v1)
 
@@ -23,7 +27,7 @@ The race route as one line, built from OpenStreetMap by
 `data/route/raw/overpass.json` caches the Overpass response with its query; delete it
 or pass `--refresh` to download again.
 
-## `data/route/segments.parquet` (v3)
+## `data/route/segments.parquet` (v4)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
 `python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
@@ -44,9 +48,12 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
 | `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
 | `town_name` | string, null | | That place's name; null elsewhere |
+| `z0_m` | float64 | m | Log-averaged aerodynamic roughness length over the ±50 m roadside corridor (excluding ±10 m road centreline) from ESA WorldCover 10 m v200 (DAT-05, `python -m solar_race_planner.ingest.roughness`), mapped to `roughness_z0` in `route_segments` |
+| `dominant_class` | int32, null | | Dominant ESA WorldCover v200 class code in the sampled corridor (`10`–`100`), or null where interpolated |
 
 v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
-`in_town` and `town_name`. The command refuses a route line that doesn't
+`in_town` and `town_name`; v4 added `z0_m` and `dominant_class` (DAT-05, with provenance sidecar
+`data/route/segments_roughness.meta.json`). The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
@@ -67,6 +74,34 @@ the race config (`configs/race.*.yaml`), not here.
 | `off_route_m` | float64, null | m | How far the config's coordinates are from the route; null when interpolated |
 | `km_source` | string | | `snapped`: the config gives coordinates, snapped to the nearest point on the route (of two near-equal passes, the one nearer the official km). `interpolated`: no coordinates (a stop on the highway), so the official km corrected by the stops around it |
 | `segment_id` | int32 | | The segment it is on |
+
+## `data/route/forecast_points.parquet` (v1)
+
+Where the weather is sampled along the route, built from `route.parquet`, `segments.parquet` and
+`control_stops.parquet` by `python -m solar_race_planner.ingest.forecast_points` (SCRUM-29). GeoParquet,
+EPSG:4326, one row per point in route order (~230 rows). Feed the forecast client with
+`RoutePoint(point_id, lat, lon)`; `forecast.parquet` rows join on `point_id`.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `point_id` | string | | `km_` + route km to 0.1 km, zero-padded (`km_0015.3`); sorts in route order. Derived from `km`, so it can shift if the route is rebuilt |
+| `km` | float64 | km | Where the point is on our route |
+| `kind` | string | | `start`, `finish`, `control_stop`, `hazard`, `town` or `regular` |
+| `name` | string, null | | The place's name; null for `regular` |
+| `official_km` | float64, null | km | Race-notes km (start, finish, control stops, hazards); null otherwise |
+| `lat` | float64 | degrees, EPSG:4326 | The point on the route |
+| `lon` | float64 | degrees, EPSG:4326 | |
+| `first_segment_id` | int32 | | First segment the point serves |
+| `last_segment_id` | int32 | | Last one; segments `first..last` are consecutive |
+| `n_segments` | int32 | | How many it serves |
+| `geometry` | Point | | (lon, lat) |
+
+**Notes:**
+- Start, finish and control stops are always points. No gap between points exceeds `spacing_km`
+  (config, 10-20, default 15); regular points split a longer gap evenly.
+- Hazards (wind spots) and towns are added from the config unless within `min_gap_km` of a start,
+  finish, control stop or (for towns) hazard; the command lists those it skips.
+- Each segment is served by the point nearest its midpoint, so every segment belongs to exactly one point.
 
 
 ## `data/stations/stations.parquet` (v1)
@@ -111,11 +146,38 @@ automated downloads; the command lists the stations still missing). One row per
   reproducing, modifying or supplying the data without written permission, so the files stay in
   `data/` (git-ignored); see `docs/bwsc-facts.md`.
 
-## API: `GET /plan` and `GET /forecast` (draft)
+## API: `GET /route`, `GET /route/segments`
 
-What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
-both from `frontend/src/mocks/` with made-up numbers; build it with `VITE_API_MOCK=false` to
-call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+The map's route (SCRUM-39), served from `route_segments`. GeoJSON (`application/geo+json`),
+coordinates `[lon, lat]` in EPSG:4326, rounded to 5 decimals. 404 while the database has no route.
+
+`/route`: a FeatureCollection with an `attribution` and `bin_km` (1). Features, by `properties.kind`:
+
+| `kind` | Geometry | Properties |
+|---|---|---|
+| `route` | LineString | `length_km`. The whole route through segment midpoints, simplified (Douglas-Peucker, ~50 m) |
+| `start`, `control_stop`, `finish` | Point | `name`, `km` (route km) |
+| `segment` | LineString | One per km, in order: `km_start`, `km_end`, mean `elevation_m` and `slope_pct`, `heading_deg` (circular mean), `speed_limit_kmh` (the lowest in the km), `roughness_z0` (the highest), `control_stop_name` (null without one). Each starts where the previous one ends |
+
+The `route` and stop features are the shape of `public/sample/route.geojson` (`RouteFile` in
+`frontend/src/lib/route.ts`).
+
+`/route/segments?start_km=&end_km=`: every 100 m segment in that window (at most 200 km; 422
+otherwise), as Point features with all `route_segments` columns. For detail where the map needs it.
+
+## API: `GET /plan` and `GET /forecast`
+
+What the race timeline (FE-03) and the map read; served since SCRUM-39. The frontend still
+answers them from `frontend/src/mocks/` by default; build or run it with `VITE_API_MOCK=false`
+to call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+
+Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
+`result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `provenance`, ...); a
+plan that no job made is rebuilt from `plans` / `plan_segments` with the reference car's `min_soc`.
+
+**Caching:** each response is built once per data version (latest plan, newest forecast issue,
+route) and kept in memory; repeats are served gzipped with an `ETag` (`If-None-Match` gives 304)
+and `Cache-Control: max-age=30`. A finished plan job clears the cache.
 
 JSON with one array per quantity ("columns"), all the same length and ordered by km. Times
 are ISO 8601 UTC strings.
@@ -138,10 +200,12 @@ are ISO 8601 UTC strings.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `model`, `issue_time_utc` | string | Which forecast |
-| `km` | number[] | Samples along the route |
-| `ghi_w_m2` | number[] | Global horizontal irradiance, W/m² |
+| `model`, `issue_time_utc` | string | Which forecast: its `source` and the newest `issued_at`. Only that issue is used |
+| `plan_id` | string | The plan whose times it is sampled at |
+| `km`, `time_utc` | number[], string[] | Samples along the route: the plan's own km and planned times |
+| `ghi_w_m2` | number[] | Global horizontal irradiance (P50), W/m² |
 | `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
+| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm, as in the planner |
 
 ## API: `POST /replan` (draft)
 
@@ -155,39 +219,210 @@ there to the finish, in the `/plan` shape above. Its first stop is the re-plan p
 | `time_utc` | string | When it was there, ISO 8601 UTC (the page asks for local race time and converts) |
 | `soc` | number | Battery state of charge then, 0–1 |
 | `car` | object | The car profile, as in `configs/car.reference.yaml` (see below) |
-## `data/forecasts/forecast.parquet` (v1)
 
-Multi-point weather forecast sampled along the route from the Open-Meteo Forecast API
-(SCRUM-28). Parquet, one row per `(point_id, time_utc)`. Produced by
-`OpenMeteoClient.fetch_forecast`, which returns this table as a DataFrame.
+## `data/forecasts/forecast_<issue_time>.parquet` (v2)
+
+Multi-model, multi-point weather forecast sampled along the route from the Open-Meteo Forecast API, with
+the ensemble P10/P50/P90 next to the deterministic values. Parquet, one row per
+`(point_id, time_utc, model)`. Produced by `OpenMeteoClient.fetch_forecast_with_quantiles`, which returns
+this table as a DataFrame (`fetch_forecast` returns it without the last 13 columns, the ensemble block);
+`forecast_contract.write_forecast` (WX-08) saves it as one file per forecast issue,
+`forecast_<issue_time>.parquet`, e.g. `forecast_20250824T000000Z.parquet` (the oldest `issue_time_utc` in
+it). Called `forecast.parquet` elsewhere in this document.
+
+**Checking a file:** `python -m solar_race_planner.ingest.forecast_contract validate <files>` exits
+non-zero on any schema error (CI runs it on a generated sample). `SCHEMAS` in
+`ingest/forecast_contract.py` is this table as code; change both together.
+
+v2 added `model_run_utc` and switched the client from a single `model` string to `models`
+(default: `ecmwf_ifs`, `gfs_seamless`, `icon_seamless`, `ukmo_seamless`). v3 added `ensemble_model`,
+`ensemble_issue_time_utc` and the ensemble quantile columns (`n_members_*`, `ghi_p*`, `wind_speed_p*`,
+`headwind_p*`); all v2 columns and rows are unchanged.
 
 | Column | Type | Meaning |
 |---|---|---|
 | `point_id` | string | Identifier of the route sample point, as given by the caller (`str(RoutePoint.point_id)`) |
-| `time_utc` | timestamp (UTC) | Valid time of the forecast step |
+| `time_utc` | timestamp (UTC, unit `s`) | Valid time of the forecast step |
 | `step_minutes` | int | Step / averaging length in minutes (`15` or `60`) |
 | `shortwave_radiation` | float | GHI, W/m² — **average over the preceding `step_minutes`**, not instantaneous |
-| `direct_normal_irradiance` | float | DNI, W/m² — **average over the preceding `step_minutes`**, not instantaneous |
-| `diffuse_radiation` | float | DHI, W/m² — **average over the preceding `step_minutes`**, not instantaneous |
+| `direct_normal_irradiance` | float | DNI, W/m² — **average over the preceding `step_minutes`**, not instantaneous (`NaN` if unsupported by the model) |
+| `diffuse_radiation` | float | DHI, W/m² — **average over the preceding `step_minutes`**, not instantaneous (`NaN` if unsupported by the model) |
 | `wind_speed_10m` | float | Wind speed at 10 m, **m/s** (always requested with `wind_speed_unit=ms`) |
 | `wind_direction_10m` | float | Wind direction at 10 m, degrees 0–360, direction the wind blows from |
 | `wind_gusts_10m` | float | Wind gusts at 10 m, **m/s** |
 | `temperature_2m` | float | Air temperature at 2 m, °C |
 | `cloud_cover` | float | Total cloud cover, % (0–100) |
-| `model` | string | Model **requested** (e.g. `best_match`), not necessarily the model actually used |
-| `issue_time_utc` | timestamp (UTC, unit `s`) | When this batch was **fetched** (cache time for cached batches), not the model run time |
+| `model` | string | Requested Open-Meteo model identifier (e.g. `ecmwf_ifs`, `gfs_seamless`, `icon_seamless`, `ukmo_seamless`) |
+| `model_run_utc` | timestamp (UTC, unit `s`) | Model run initialization time from Open-Meteo's static `meta.json` (`NaT` if unavailable) |
+| `issue_time_utc` | timestamp (UTC, unit `s`) | When this batch was **fetched** (cache time for cached batches) |
 | `request_url` | string | Full Open-Meteo request URL used to produce the row |
+| `ensemble_model` | string, null | v3. The ensemble the quantiles on this row come from; null when the row's model has none |
+| `ensemble_issue_time_utc` | timestamp (UTC, unit `s`), null | v3. When that ensemble batch was **fetched** |
+| `n_members_ghi` | Int32 (nullable) | v3. Ensemble members with a GHI value at this step (control run included) |
+| `n_members_wind` | Int32 (nullable) | v3. Ensemble members with both a wind speed and a wind direction value at this step |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` | float | v3. Ensemble GHI quantiles, W/m²; **P10 is the pessimistic side** |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` | float | v3. Ensemble wind speed quantiles at 10 m, m/s |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` | float | v3. Ensemble wind along the route, m/s: + against the car, − behind it; **P90 is the pessimistic side** |
+
+**Required and allowed values** (what the validator checks):
+
+| Column | Required | Missing values | Allowed |
+|---|---|---|---|
+| `point_id`, `model`, `request_url` | yes | no | text |
+| `time_utc`, `issue_time_utc` | yes | no | UTC timestamp |
+| `model_run_utc` | yes (v2) | yes (`NaT`) | UTC timestamp |
+| `step_minutes` | yes | no | `15` or `60` |
+| `shortwave_radiation`, `direct_normal_irradiance`, `diffuse_radiation` | yes | yes (`NaN`) | 0–1500 W/m² |
+| `wind_speed_10m` | yes | yes | 0–100 m/s |
+| `wind_gusts_10m` | yes | yes | 0–150 m/s |
+| `wind_direction_10m` | yes | yes | 0–360° |
+| `temperature_2m` | yes | yes | −60–60 °C |
+| `cloud_cover` | yes | yes | 0–100 % |
+| Column | Required | Missing values | Allowed |
+|---|---|---|---|
+| `<weather variable>_p10`, `_p50`, `_p90` | no | yes | the variable's range; p10 ≤ p50 ≤ p90 |
+| `ensemble_model` | no | yes | text |
+| `ensemble_issue_time_utc` | no | yes | UTC timestamp |
+| `n_members_ghi`, `n_members_wind` | no | yes | whole numbers, 0–1000 |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` (WX-04) | no | yes | 0–1500 W/m²; p10 ≤ p50 ≤ p90 |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` (WX-04) | no | yes | 0–100 m/s; p10 ≤ p50 ≤ p90 |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` (WX-04) | no | yes | −100–100 m/s; p10 ≤ p50 ≤ p90 |
+| `km` (historical files, WX-05) | no | no | 0–10,000 km |
+
+Any other column is an error (a typo or an unannounced change). No two rows may share
+`(point_id, time_utc, model)`, and a file must have rows.
+
+**Versions:** the file's Parquet metadata names its contract (`solar_race_planner.contract` =
+`forecast/3`); a file without it is checked as the current version. A change of columns needs a
+version bump and a note to the team; the validator still accepts the previous versions (v2: no
+ensemble block; v1: no `model_run_utc` either), so old readers keep working. The ensemble columns
+are an error in a file that names v2 or v1.
 
 **Notes:**
+- **Model set & missing variables:** Default models are `ecmwf_ifs` (9 km HRES), `gfs_seamless`,
+  `icon_seamless`, and `ukmo_seamless`. `bom_access_global` was retired on 2025-06-26 and raises
+  `ValueError` if requested. Variables unsupported by a model (or beyond its forecast horizon) are stored as `NaN` — **never `0`** — and missing variables/models emit a `UserWarning`.
 - **Irradiance averaging:** values are means over the **preceding** `step_minutes`
   (e.g. `01:00` with `step_minutes=60` is the mean of `00:00–01:00`). Downstream solar
   models (`pvlib`) must use `step_minutes` to apply the midpoint offset.
 - **15-minute availability:** native 15-minute data exists only for Europe and North America.
   For Australia the 15-minute values are interpolated from the hourly forecast, so they add
   request weight without new information. The client defaults to `hourly`.
-- **Caching:** raw JSON per batch is cached under `data/forecasts/raw/` (key: request URL hash),
-  default TTL 30 min (`cache_ttl_seconds=1800`). Use `use_cache=False` or delete the folder
-  to force a fresh fetch.
+- **Caching & rate pacing:** raw JSON per batch is cached under `data/forecasts/raw/` (key:
+  request URL hash), default TTL 30 min (`cache_ttl_seconds=1800`). Between non-cached HTTP
+  batches, requests are paced to stay within `max_weight_per_minute` (default `500`).
+- **Model forecasts, not observations:** all values are numerical weather prediction output, not measurements.
+- **Ensemble block (v3):** each row gets the quantiles of the ensemble of its own model family
+  (`ecmwf_ifs`/`ecmwf_ifs025` → `ecmwf_ifs025_ensemble`, `gfs_seamless` → `ncep_gefs_seamless`,
+  `icon_seamless` → `dwd_icon_seamless_eps`). Models without an ensemble (`ukmo_seamless`), times the
+  ensemble does not cover and every 15-minute row (`step_minutes = 15`: ensemble values are hourly means,
+  so they are not attached to a 15-minute mean, even at the full hour) keep `NaN` in these columns,
+  **never `0`**; `ensemble_model` is null on those rows. Source table and method:
+  `forecast_quantiles.parquet` below.
+- **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
+
+## `data/forecasts/forecast_quantiles.parquet` (v1): the ensemble table behind it
+
+Ensemble forecast reduced to P10/P50/P90, sampled at the same route points as `forecast.parquet`. Parquet,
+one row per `(point_id, time_utc, model)`, where `model` is the ensemble. Produced by
+`OpenMeteoClient.fetch_ensemble_quantiles`, which returns this table as a DataFrame; v3 above is this
+table joined to the deterministic one. It keeps `request_url` and the ensemble's own names for traceability.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `point_id` | string | | As in `forecast_points.parquet` |
+| `time_utc` | timestamp (UTC, unit `s`) | | Valid time, hourly |
+| `step_minutes` | int | min | Always `60` (no 15-minute ensemble data) |
+| `model` | string | | Ensemble requested from Open-Meteo: `ecmwf_ifs025_ensemble`, `ncep_gefs_seamless` (`dwd_icon_seamless_eps` optional) |
+| `n_members_ghi` | int32 | | Members with a GHI value at this step (control run included) |
+| `n_members_wind` | int32 | | Members with both a wind speed and a wind direction value at this step |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` | float64 | W/m² | GHI quantiles; **P10 is the pessimistic side** |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` | float64 | m/s | Wind speed at 10 m |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` | float64 | m/s | Wind along the route: + against the car, − behind it; **P90 is the pessimistic side** |
+| `issue_time_utc` | timestamp (UTC, unit `s`) | | When this batch was **fetched** (cache time for cached batches) |
+| `request_url` | string | | Full Open-Meteo request URL |
+
+**Notes:**
+- **Method:** linear interpolation (`numpy.nanquantile`) over the members of one ensemble at one step.
+  Quantiles are NaN where fewer than `min_members` (default 10) members have a value. Quantiles of
+  different ensembles are **not** combined; MOD-08 picks an ensemble (or a combination rule).
+- **Headwind** is computed per member (`speed × cos(wind_from_direction − heading)`) and then reduced,
+  so it cannot be rebuilt from the speed quantiles. `heading` is the circular mean of the segments'
+  `heading_deg` a point serves (`point_headings`, from `forecast_points.parquet` and `segments.parquet`);
+  without a heading the `headwind_*` columns are NaN. A point covers up to ~15 km, so on a bend this is
+  an average direction. Wind direction itself gets no quantiles (it is circular).
+- **Variables:** only `shortwave_radiation` (GHI), `wind_speed_10m` and `wind_direction_10m` are
+  requested. Checked on a real run (5 route points, 2 days): both `ecmwf_ifs025_ensemble` (51 members)
+  and `ncep_gefs_seamless` (31) return all three for every member, with no gaps. **Not requested, so
+  not verified:** DNI and DHI (the ticket warns ensembles may lack some irradiance variables), gusts,
+  temperature and cloud cover; `dwd_icon_seamless_eps` has not been run yet.
+- **Missing data:** variables or ensembles an API response lacks are NaN, never `0`, and emit a
+  `UserWarning`.
+- **Averaging and resolution:** GHI is the mean over the preceding hour. Ensembles are coarser than the
+  deterministic models (ECMWF IFS ensemble 0.25°, 3-hourly) and Open-Meteo converts them to hourly
+  values, so part of each series is interpolated.
+- **Hourly quantiles are not daily ones:** the P10 of each hour is not the P10 of the day's energy, and
+  P10 GHI together with P90 headwind is more pessimistic than the P10 of the battery.
+- **No history:** Open-Meteo keeps individual members for only a few days, so these quantiles cannot be
+  rebuilt for the 2025 reference race (see `docs/test-plan.md`).
+- **Weight:** about 12.2 "calls" per point and model for 3 variables and 7 days (measured: 1 point,
+  3 models = 36.6). Requests are sized by `max_weight_per_minute`, not by `max_requests`.
+- **Attribution (CC BY 4.0):** show "Weather data by Open-Meteo.com", with a link, wherever the data is shown.
+
+## Weather per segment at arrival time (v1)
+
+Not a file: what `SegmentWeather(forecast, points, segments, model=None).interpolate(segment_ids,
+arrival_times)` returns (`solar_race_planner.ingest.interpolate`, WX-06), for the energy model and the
+optimiser. Build `SegmentWeather` once from a forecast table (live `forecast.parquet` or the historical
+files), `forecast_points.parquet` and `segments.parquet`; each call is a few NumPy operations
+(~10 ms for the whole route). One row per `(segment_id, arrival time)` given, in that order.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `segment_id` | int | As given |
+| `time_utc` | timestamp (UTC) | The arrival time (naive times are taken as UTC) |
+| `km` | float64 | The segment's middle, where it is placed between forecast points |
+| every forecast variable | float64 | Same names and units as `forecast.parquet` (`shortwave_radiation`, `temperature_2m`, `wind_direction_10m`, ..., and quantile columns if present) |
+| `extrapolated` | bool | The arrival time lies before the forecast's first step or after its last, so the nearest step's value was held |
+
+- **Time:** linear between steps. Irradiance (GHI, DNI, DHI) is a mean and `wind_gusts_10m` a maximum
+  over the preceding step, so those values (and their quantiles) sit at the step's middle; the other
+  variables sit on the step's time.
+- **Space:** between the two forecast points either side of the segment's middle, inverse-distance
+  weighted along the route (linear in km). Before the first or after the last point, that point's value.
+- **Wind direction** is averaged as a direction (unit vectors): 350° and 10° give 0°.
+- **Missing values:** a value missing at a neighbour (a variable the model does not give) stays NaN.
+- **One model at a time:** pass `model` when the forecast holds several; it refuses to mix them.
+
+## Speed plan (v1)
+
+Not a file: what `optimise(car, segments, weather, rules, start_utc, start_soc)` returns
+(`solar_race_planner.model.optimiser`, MOD-06), for the plan API (`GET /plan`, `POST /replan`). It is
+the fastest plan from the first segment given to the finish with the SoC never below the car's
+`battery.min_soc`; `segments` from where the car is (re-plan) or from the start, `weather` a
+`SegmentWeather` (WX-06), `rules` the race rules (MOD-05) on the same km. Raises `ValueError` when no
+speed keeps the SoC above the floor.
+
+`Plan.segments`: one row per segment, in driving order.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `segment_id`, `km_start`, `km_end` | as in `segments.parquet` | | |
+| `speed_kmh` | float64 | km/h | Target speed: the stage's speed capped by the segment's limit and the car's top speed |
+| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end (after a night there, the next day) |
+| `soc` | float64 | 0–1 | State of charge at the segment's end |
+
+`Plan.stops`: every control stop and night, in order: `kind` (`control_stop` or `night`), `km`,
+`start_utc`, `end_utc`, `soc_start`, `soc_end` (the array charges while the pack is unsealed).
+Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the lowest on the way).
+
+- **Method:** dynamic programming over (stage, SoC bin). Stages of at most `stage_km` (15) end at every
+  control stop, clock border and the finish; one speed per stage from `speeds_kmh` (50–110 km/h, every
+  5); per SoC bin (`soc_step`, 0.5 %) only the earliest arrival is kept.
+- **Approximations:** arriving later in more sun can be better, and such a state is lost when it shares
+  a bin with an earlier one (smaller bins keep more, slower); sun and weather are read at the stage's
+  middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
+  car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
 
 ## `data/evaluation/baselines.parquet` (v1)
 
@@ -312,6 +547,60 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/live/` and `GET /forecast/status` (v1)
+
+The forecast being served, refreshed after every model run by
+`python -m solar_race_planner.ingest.forecast_refresh` (WX-07; `--loop` to keep going):
+
+- `forecast_<issue_time>.parquet`: each refresh's forecast, as in `forecast_<issue_time>.parquet` above
+  (one model, default `ecmwf_ifs`, with its ensemble's quantile columns), written only once validated.
+- `latest.json`: the last good forecast, moved in one rename only after the file is written and the
+  database updated: `file`, `issued_at` (ISO 8601 UTC, the model run), `rows` (database rows),
+  `written_at`.
+- the database table `weather_forecasts` gets the same forecast, one row per point and hour at the
+  point's route km, all in one transaction; `issued_at` is the model run (the fetch time if unknown).
+  The newest 8 issues are kept. Rows missing GHI, wind or temperature are left out; a missing band is 0.
+
+A failed or invalid fetch, or a database error, changes none of these: the last good forecast stays
+served. A refresh that finds the same model run again stores nothing, except that it puts the last
+good forecast back into a database that lost it (a new or reset one). Storing an issue replaces any
+rows of the same issue, so it is never duplicated.
+
+`GET /forecast/status` (no plan needed): `{"issue_time_utc": "2025-08-24T00:00:00Z", "age_hours": 5.2}`,
+the newest stored issue and its age now; both `null` before the first forecast. The web app's banner
+(FE-09) can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
+
+## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
+
+What the forecast said at the time, for every hour of the reference race window
+(`reference_race` in the race config: BWSC 2025 ± 4 weeks), at the forecast points
+(`data/route/forecast_points.parquet`, WX-02). Built by
+`python -m solar_race_planner.ingest.historical_forecasts` (WX-05) for back-tests. One row per
+`(point_id, time_utc)`, one model (default `best_match`, `--model` to change). **The columns and
+units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
+
+| Column | Meaning here |
+|---|---|
+| `model_run_utc` | The run the value most likely came from: the last 00/06/12/18 UTC start at least 24 h (`evening_before`) or 1 h (`morning_of`) before `time_utc`. The archives do not say which run it was |
+| `issue_time_utc` | When that run was public: `model_run_utc` + the model's publish delay (GFS, ICON 5 h; UKMO 6 h; ECMWF and `best_match` 8 h; `--publish-delay-hours` to change). Back-tests take it as "known from", so they never use a forecast before it was published (live files: when the batch was fetched) |
+| `km` | The point's route km, from `forecast_points.parquet`, to match the car's position |
+
+| Folder | Open-Meteo source | Lead from the run's start | Lead from publication (`time_utc` − `issue_time_utc`, `best_match`) |
+|---|---|---|---|
+| `evening_before/` | Previous Runs API, `<variable>_previous_day1`: what the model predicted at least 24 h before | 24–29 h | 16–21 h: the plan made the night before |
+| `morning_of/` | Historical Forecast API: the first hours of each run, stitched | 1–6 h | below 0: published after the hour it forecasts. A best case, close to what happened, not a forecast anyone could plan with |
+
+**Notes:**
+- **One folder per file, never read together:** each holds, for a run, only the hours at its own
+  lead. Read together, one run would seem to cover hours 1–6 and 24–29, and interpolation would
+  invent the hours between. Readers that take every `*.parquet` in a folder get one variant only.
+- **Say the lead time in the back-test report.** The publish delays are the upper end of what the
+  providers take, so a back-test errs on the safe side.
+- **Specific runs** (a run by its start time) are not available for 2025 from Open-Meteo, so a
+  morning cutoff cannot be matched exactly.
+- **Caching:** raw JSON under `data/forecasts/historical/raw/`, kept for good (the archives do not
+  change). The window is asked for 14 days and 60 points at a time.
+
 ## API: `POST /scenarios` (draft)
 
 The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers
@@ -370,3 +659,23 @@ A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `
 Until BE-10 exists, the mock asks Microsoft Planetary Computer for ESA WorldCover 2021 (10 m,
 CC BY 4.0) tiles in the browser, and colours z0 by land-cover class with provisional values
 (DAT-05 owns the table).
+
+## API: `POST /api/v1/telemetry` & `GET /api/v1/telemetry/latest`
+
+Live telemetry input adapter writing to and reading from the `telemetry_readings` table.
+`POST /api/v1/telemetry` requires `Authorization: Bearer <token>` or `X-Telemetry-Token: <token>`
+matching `TELEMETRY_TOKEN`.
+
+| Field | Type | Unit / Range | Meaning |
+|---|---|---|---|
+| `timestamp` | string | ISO 8601 datetime | Observation time (normalized to UTC) |
+| `km` | number, optional | km ≥ 0 | Route distance from start; required if `lat`/`lon` are omitted |
+| `lat`, `lon` | number, optional | degrees (WGS84) | GPS coordinates (must be paired); required if `km` is omitted |
+| `soc` | number | 0.0–1.0 | Battery state of charge |
+| `array_power_w` | number | W ≥ 0 | Measured solar array power |
+| `speed_kmh` | number, optional | km/h ≥ 0 | Vehicle speed |
+| `motor_power_w` | number, optional | W ≥ 0 | Motor power draw |
+
+CSV-drop ingestion (`python -m solar_race_planner.ingest.telemetry`, configured via
+`TELEMETRY_DROP_DIR`) reads `*.csv` files with the same fields, validates each row against the
+same schema, deduplicates, and updates the store.

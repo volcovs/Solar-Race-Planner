@@ -13,7 +13,7 @@ from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import segment_net_energy_wh, solar_energy_wh
+from solar_race_planner.model.model import segment_energy_wh, solar_energy_wh
 
 TIMEZONE = ZoneInfo("Australia/Darwin")
 START = datetime(2025, 8, 24, 8, 30, tzinfo=TIMEZONE)
@@ -93,7 +93,9 @@ def simulate(
         if km >= LENGTH_KM:
             return records
         hours = STEP_KM / speed
-        net_wh = segment_net_energy_wh(car, STEP_KM * 1000, speed / 3.6, wind, 0.0, ghi)
+        # battery_wh is what the battery gains (charge > 0); 25 °C air, flat array taking the GHI.
+        energy = segment_energy_wh(car, STEP_KM * 1000, speed / 3.6, ghi, 25.0, headwind_ms=wind)
+        net_wh = -float(energy.battery_wh)
         soc = min(max(soc - net_wh / car.battery.capacity_wh, 0.02), 1.0)
         t += timedelta(hours=hours)
         km += STEP_KM
@@ -107,7 +109,8 @@ def simulate(
                 hour=DRIVE_FROM_H, minute=0, second=0, microsecond=0
             )
         while t < departure:  # parked: the array charges the battery while the sun is up
-            soc = min(soc + solar_energy_wh(car, sun * clear_sky_w_m2(t), 600) / car.battery.capacity_wh, 1.0)
+            gained_wh = float(solar_energy_wh(car, sun * clear_sky_w_m2(t), 600))
+            soc = min(soc + gained_wh / car.battery.capacity_wh, 1.0)
             t += timedelta(minutes=10)
         t = departure
 

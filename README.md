@@ -28,7 +28,18 @@ Build the data (network required; outputs go to `data/`, which is git-ignored):
 ```bash
 python -m solar_race_planner.ingest.route      # race route from OpenStreetMap → data/route/route.parquet
 python -m solar_race_planner.ingest.segments   # 100 m segments, control stops, speed limits, towns → data/route/segments.parquet, control_stops.parquet
+python -m solar_race_planner.ingest.forecast_points   # points to forecast (every ~15 km + stops, towns, wind hazards) → data/route/forecast_points.parquet
+python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet   # check forecast files against the contract (exits 1 on an error)
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
+python -m solar_race_planner.ingest.historical_forecasts  # forecasts as issued for the reference race → data/forecasts/historical/{evening_before,morning_of}/ (needs the forecast points, WX-02)
+python -m solar_race_planner.ingest.forecast_refresh   # the live forecast → data/forecasts/live/ and the database; --loop: after every model run (docker compose runs it)
+```
+
+See the speed optimiser plan a whole race on a made-up route, next to constant speeds (no data or
+network; needs the `dev` and `model` extras). The settings are at the top of the file:
+
+```bash
+python -m solar_race_planner.model.demo.run_optimiser   # prints the plan and its stops, plots speed, battery and progress
 ```
 
 Score the baseline forecasts on the reference race (needs the `model` extra and
@@ -131,6 +142,9 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 
 | File | What |
 |---|---|
+| [README_STATUS.md](README_STATUS.md) | Current project status & integration guide |
+| [README_JOBS_SCENARIOS.md](README_JOBS_SCENARIOS.md) | Background jobs, live re-plan & scenarios guide |
+| [README_HOW_IT_WORKS.md](README_HOW_IT_WORKS.md) | How the project works end to end, how satellite data is used, self-check questions |
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |

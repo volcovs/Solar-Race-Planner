@@ -175,7 +175,7 @@ def gemini(*replies):
 
 
 def test_the_loop_runs_tools_logs_them_and_returns_a_checked_answer(caplog):
-    chat, sent = gemini(ask_km(1200), answer("It drives 76.8 km/h there."))
+    chat, sent = gemini(ask_km(1200), answer("It drives 76.5 km/h there."))
 
     with caplog.at_level("INFO", logger="solar_race_planner"):
         reply = live("Why slow down at km 1,200?", SOURCE, chat)
@@ -198,12 +198,12 @@ def test_the_loop_runs_tools_logs_them_and_returns_a_checked_answer(caplog):
 
 def test_an_answer_with_a_made_up_number_is_rewritten_once():
     chat, sent = gemini(
-        ask_km(1200), answer("It drives 76.8 km/h and gains 9 minutes."), answer("It drives 76.8 km/h there.")
+        ask_km(1200), answer("It drives 76.5 km/h and gains 9 minutes."), answer("It drives 76.5 km/h there.")
     )
 
     reply = live("Why slow down at km 1,200?", SOURCE, chat)
 
-    assert reply.grounded and reply.answer == "It drives 76.8 km/h there."
+    assert reply.grounded and reply.answer == "It drives 76.5 km/h there."
     assert "9" in sent[2]["body"]["messages"][-1]["content"]  # told which number was not from a tool
 
 
@@ -257,7 +257,7 @@ def test_a_busy_model_is_retried():
 
 
 def test_an_overloaded_model_hands_the_whole_question_to_the_fallback():
-    chat, sent = gemini(503, 503, 503, ask_km(1200), answer("It drives 76.8 km/h there."))
+    chat, sent = gemini(503, 503, 503, ask_km(1200), answer("It drives 76.5 km/h there."))
 
     reply = live("Why slow down at km 1,200?", SOURCE, chat)
 

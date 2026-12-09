@@ -7,3 +7,13 @@ numpy==2.2.1
 pandas==2.2.3
 pyarrow==18.1.0
 httpx==0.28.1
+sqlalchemy>=2.0.36
+alembic>=1.14.0
+psycopg[binary]>=3.2.3
+geoalchemy2>=0.17.0
+fpdf2==2.9.0
+tzdata==2026.6
+
+ee>=0.2
+earthengine-api>=1.4
+pvlib>=0.11
