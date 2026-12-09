@@ -617,6 +617,23 @@ lets the user cancel a run (it aborts the request). Mocked like the others until
 
 The body also carries `car`, as for `/replan`.
 
+## API: `POST /assistant` (draft)
+
+The plan explainer (AI-05): a question in plain language, answered with numbers from the plan's tools
+only. Body `{"question": "..."}` (1–500 characters). With `GEMINI_API_KEY` set, Google Gemini answers by
+calling the tools; without it, or when the Gemini API fails, fixed templates answer the demo questions
+(why the plan drives as it does at a km, clouds earlier or later, a plan summary) and decline the rest.
+Until BE-04 and BE-05 exist, the tools read a labelled sample plan.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `answer` | string | The reply, two to five sentences |
+| `mode` | `live` \| `offline` | Gemini, or the canned templates |
+| `grounded` | boolean | Every number in `answer` is in a tool result or the question; an answer that fails twice is withheld |
+| `sample` | boolean | Built on sample data, not a real plan |
+| `tool_calls` | `{tool, input, result}[]` | Every tool call made, to trace an answer; also logged by the API |
+| `note` | string, null | Why it is offline (no key, the API failed, or a cap on paid calls was reached), or why an answer was withheld |
+
 ## The car profile in requests (draft)
 
 `POST /replan` and `POST /scenarios` carry the user's car as `car`, in the shape of

@@ -10,7 +10,7 @@ import { readToken, useTheme } from "../../lib/theme";
 use([LineChart, GridComponent, AxisPointerComponent, MarkLineComponent, MarkAreaComponent, CanvasRenderer]);
 
 /** The km both views point at; `from` lets each view skip echoing its own moves. */
-export type Cursor = { km: number; from: "map" | "timeline" } | null;
+export type Cursor = { km: number; from: "map" | "timeline" | "assistant" } | null;
 
 interface Props {
   plan: PlanResponse;

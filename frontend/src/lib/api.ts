@@ -1,3 +1,4 @@
+import type { AssistantReply } from "./assistant";
 import { currentCar } from "./car";
 import type { LayerName, MapLayer } from "./layers";
 import type { ForecastResponse, PlanResponse, ReplanRequest, Scenario } from "./plan";
@@ -58,6 +59,18 @@ export async function runScenarios(scenarios: Scenario[], signal?: AbortSignal):
   });
   if (!res.ok) throw new Error(`/scenarios: ${res.status}`);
   return ((await res.json()) as { plans: PlanResponse[] }).plans;
+}
+
+/** The plan explainer (AI-05). Always the real API: it answers from canned templates when it has no model. */
+export async function askAssistant(question: string, signal?: AbortSignal): Promise<AssistantReply> {
+  const res = await fetch(`${BASE}/assistant`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+    signal,
+  });
+  if (!res.ok) throw new Error(`/assistant: ${res.status}`);
+  return res.json() as Promise<AssistantReply>;
 }
 
 /** A map layer's tiles, legend and credit. */
