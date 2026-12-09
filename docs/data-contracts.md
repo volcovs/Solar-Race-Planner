@@ -167,9 +167,9 @@ otherwise), as Point features with all `route_segments` columns. For detail wher
 
 ## API: `GET /plan` and `GET /forecast`
 
-What the race timeline (FE-03) and the map read; served since SCRUM-39. The frontend still
-answers them from `frontend/src/mocks/` by default; build or run it with `VITE_API_MOCK=false`
-to call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+What the race timeline (FE-03) and the map read; served since SCRUM-39, and what the web app
+calls by default (SCRUM-88). `VITE_API_MOCK=true` answers them in the browser from
+`frontend/src/mocks/` instead. The TypeScript types are in `frontend/src/lib/plan.ts`.
 
 Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
 `result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `provenance`, ...); a
@@ -676,9 +676,10 @@ discharge_eff}`; fractions as 0–1). The Car page (FE-08) keeps it in the brows
 server must plan with it and not store it. The page checks the ranges in `frontend/src/lib/car.ts`;
 MOD-01's validation should use the same ones.
 
-## API: `GET /layers/{name}` (draft)
+## API: `GET /layers/{name}`
 
-A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `z0`. BE-10 answers:
+A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `z0` (anything
+else is 422; 502 when the tile service can't be reached). It answers:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -689,9 +690,12 @@ A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `
 | `attribution_url` | string | Where the credit links to |
 | `legend` | `{label, color}[]` | Colours as `#rrggbb`, in the order shown |
 
-Until BE-10 exists, the mock asks Microsoft Planetary Computer for ESA WorldCover 2021 (10 m,
-CC BY 4.0) tiles in the browser, and colours z0 by land-cover class with provisional values
-(DAT-05 owns the table).
+The tiles are ESA WorldCover 2021 (10 m, CC BY 4.0), rendered on request by Microsoft Planetary
+Computer (no key): the API registers the mosaic, again once an hour, and colours it per class.
+`landcover` uses ESA's class colours; `z0` colours each class by the roughness the planner gives it
+(`WORLDCOVER_CLASSES` in `model/wind.py`, DAT-05), one step per distinct value, so the map and the
+plan agree. Earth Engine or TiTiler tiles (SCRUM-45) can replace the source without changing this
+shape. With `VITE_API_MOCK=true` the browser asks Planetary Computer itself (`frontend/src/mocks/layers.ts`).
 
 ## API: `POST /api/v1/telemetry` & `GET /api/v1/telemetry/latest`
 

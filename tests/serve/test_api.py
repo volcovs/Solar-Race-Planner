@@ -410,6 +410,42 @@ def test_scenarios_keep_order_and_echo_their_inputs(seeded_db):
     assert client.post("/scenarios", json={"scenarios": []}).status_code == 422
 
 
+# The car as the web app sends it (REFERENCE_CAR in frontend/src/lib/car.ts), with a lighter battery.
+WEB_CAR = {
+    "name": "my-car",
+    "mass_kg": 260,
+    "cda_m2": 0.1,
+    "crr": 0.006,
+    "drivetrain_eff": 0.95,
+    "max_speed_kmh": 110,
+    "array": {"area_m2": 4, "efficiency": 0.24, "temp_coeff_per_c": -0.0029},
+    "battery": {"capacity_wh": 2000, "min_soc": 0.15, "charge_eff": 0.97, "discharge_eff": 0.97},
+}
+
+
+def test_replan_and_scenarios_accept_the_web_apps_requests(seeded_db):
+    """The bodies frontend/src/lib/api.ts sends: the Re-plan and What-if pages, with the Car page's car."""
+    replanned = client.post(
+        "/replan", json={"km": 1500.0, "time_utc": "2025-08-25T02:00:00.000Z", "soc": 0.65, "car": WEB_CAR}
+    )
+    assert replanned.status_code == 200
+    assert replanned.json()["min_soc"] == 0.15
+    assert replanned.json()["inputs"]["car"] == "my-car"
+
+    scenario = {
+        "start_soc": 1,
+        "weather_shift_h": -1,
+        "weather": "p50",
+        "cda_factor": 0.9,
+        "strategy": "planned",
+    }
+    compared = client.post(
+        "/scenarios", json={"scenarios": [scenario, {**scenario, "strategy": "constant"}], "car": WEB_CAR}
+    )
+    assert compared.status_code == 200
+    assert [p["inputs"]["car"] for p in compared.json()["plans"]] == ["my-car", "my-car"]
+
+
 # Keep last: it reloads the app module, after which `client` no longer serves `app_module.app`.
 def test_cors_origins_ignore_spaces_and_trailing_slashes(monkeypatch):
     monkeypatch.setenv("SRP_CORS_ORIGINS", "https://web.example.test/, http://localhost:5173")

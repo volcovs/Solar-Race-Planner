@@ -1,5 +1,5 @@
-// Made-up /plan, /forecast, /replan and /scenarios responses until the API serves them (BE-04, BE-05), in
-// the shapes of src/lib/plan.ts: a crude drive along the sample route with made-up clouds and wind.
+// Made-up /plan, /forecast, /replan and /scenarios responses for VITE_API_MOCK=true (tests, demos
+// without a backend), in the shapes of src/lib/plan.ts: a crude drive along the sample route with made-up clouds and wind.
 // The car is the profile from the Car page; it charges only from its own array, so at stops
 // only while the sun is up.
 

@@ -6,19 +6,29 @@ import type { ForecastResponse, PlanResponse, ReplanRequest, Scenario } from "./
 // Deployed builds set VITE_API_URL to the API URL; in dev, /api is proxied to localhost:8000.
 const BASE = import.meta.env.VITE_API_URL || "/api";
 
-// The API serves /route, /plan, /forecast, /replan and /scenarios; /layers is still mocked only. Mocks
-// stay the default until it is, so the app works without a backend: build or run with
-// VITE_API_MOCK=false to call the real API (lib/route.ts reads the same flag for the route).
-const MOCK_API = import.meta.env.VITE_API_MOCK !== "false";
+// Every call goes to the API. VITE_API_MOCK=true swaps in the in-browser stand-ins under mocks/
+// instead (no backend needed: tests and offline demos); lib/route.ts reads the same flag.
+const MOCK_API = import.meta.env.VITE_API_MOCK === "true";
 
 export interface Health {
   status: string;
   version: string;
 }
 
+/** "/plan: 404 No plan in the database yet.": the API's own reason when it gives one as text. */
+async function failure(path: string, res: Response): Promise<Error> {
+  let detail: unknown;
+  try {
+    detail = ((await res.json()) as { detail?: unknown }).detail;
+  } catch {
+    // No JSON body: the status alone.
+  }
+  return new Error(`${path}: ${res.status}${typeof detail === "string" ? ` ${detail}` : ""}`);
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${BASE}${path}`, { signal });
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
+  if (!res.ok) throw await failure(path, res);
   return res.json() as Promise<T>;
 }
 
@@ -44,7 +54,7 @@ export async function replan(request: ReplanRequest): Promise<PlanResponse> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...request, car: currentCar() }),
   });
-  if (!res.ok) throw new Error(`/replan: ${res.status}`);
+  if (!res.ok) throw await failure("/replan", res);
   return res.json() as Promise<PlanResponse>;
 }
 
@@ -57,7 +67,7 @@ export async function runScenarios(scenarios: Scenario[], signal?: AbortSignal):
     body: JSON.stringify({ scenarios, car: currentCar() }),
     signal,
   });
-  if (!res.ok) throw new Error(`/scenarios: ${res.status}`);
+  if (!res.ok) throw await failure("/scenarios", res);
   return ((await res.json()) as { plans: PlanResponse[] }).plans;
 }
 

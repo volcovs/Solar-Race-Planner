@@ -1,5 +1,5 @@
-// Stand-in for GET /layers/{name} until BE-10 serves Earth Engine tiles: real ESA WorldCover
-// 10 m (2021, v200) tiles from Microsoft Planetary Computer, which renders them on request.
+// GET /layers/{name} in the browser, for VITE_API_MOCK=true: the same ESA WorldCover 10 m (2021,
+// v200) tiles from Microsoft Planetary Computer that the API serves (serve/routers/layers.py).
 
 import type { LayerName, MapLayer } from "../lib/layers";
 

@@ -16,6 +16,7 @@ from solar_race_planner.assistant.tools import SamplePlanSource
 from solar_race_planner.model.car import CarConfig
 from solar_race_planner.serve.routers import (
     jobs,
+    layers,
     live,
     plan,
     plan_export,
@@ -103,8 +104,9 @@ app.include_router(plan_export.router, prefix="/api/v1")
 app.include_router(telemetry.router, prefix="/api/v1")
 
 # The web app's endpoints are served at the root, where it calls them (frontend/src/lib/api.ts)
-# and where `status_url` points: route, plan and forecast reads, jobs, re-plan and scenarios.
+# and where `status_url` points: route, plan and forecast reads, map layers, jobs, re-plan and scenarios.
 app.include_router(live.router)
+app.include_router(layers.router)
 app.include_router(strategy.router)
 app.include_router(jobs.router)
 

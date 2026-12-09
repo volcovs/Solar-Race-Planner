@@ -49,4 +49,13 @@ describe("car profile", () => {
     saveCar(null);
     expect(currentCar()).toBe(REFERENCE_CAR);
   });
+
+  it("sends only the profile's fields: the planner rejects any other key", () => {
+    localStorage.setItem(
+      "srp-car-profile",
+      JSON.stringify({ ...REFERENCE_CAR, notes: "x", battery: { ...REFERENCE_CAR.battery, chemistry: "li-ion" } }),
+    );
+    expect(currentCar()).toEqual(REFERENCE_CAR);
+    saveCar(null);
+  });
 });
