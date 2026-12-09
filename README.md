@@ -32,6 +32,7 @@ python -m solar_race_planner.ingest.forecast_points   # points to forecast (ever
 python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet   # check forecast files against the contract (exits 1 on an error)
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 python -m solar_race_planner.ingest.historical_forecasts  # forecasts as issued for the reference race → data/forecasts/historical/{evening_before,morning_of}/ (needs the forecast points, WX-02)
+python -m solar_race_planner.ingest.forecast_refresh   # the live forecast → data/forecasts/live/ and the database; --loop: after every model run (docker compose runs it)
 ```
 
 See the speed optimiser plan a whole race on a made-up route, next to constant speeds (no data or
