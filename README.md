@@ -39,7 +39,7 @@ See the speed optimiser plan a whole race on a made-up route, next to constant s
 network; needs the `dev` and `model` extras). The settings are at the top of the file:
 
 ```bash
-python -m solar_race_planner.model.demo.run_optimiser   # prints the plan and its stops, plots speed, battery and progress
+python -m solar_race_planner.model.demo.run_optimiser   # prints the plan; plots time lost, battery left, lead, speed and SoC
 ```
 
 Score the baseline forecasts on the reference race (needs the `model` extra and

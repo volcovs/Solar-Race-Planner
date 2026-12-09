@@ -8,7 +8,7 @@
 # Needs matplotlib and pvlib (the dev and model extras: pip install -e ".[dev,model]").
 
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -103,16 +103,19 @@ def summary_table(plans: dict[str, Plan | None], tz) -> pd.DataFrame:
         if plan is None:
             rows.append({"plan": name, "finish (local)": "battery runs flat", "total": "", "final SoC": ""})
             continue
-        total = plan.total_time
         rows.append(
             {
                 "plan": name,
                 "finish (local)": pd.Timestamp(plan.finish_utc).tz_convert(tz).strftime("%a %d %H:%M"),
-                "total": f"{total.days} d {total.seconds // 3600:02d}:{total.seconds % 3600 // 60:02d}",
+                "total": duration(plan.total_time),
                 "final SoC": f"{plan.final_soc:.1%}",
             }
         )
     return pd.DataFrame(rows)
+
+
+def duration(total: timedelta) -> str:
+    return f"{total.days} d {total.seconds // 3600:02d}:{total.seconds % 3600 // 60:02d}"
 
 
 def stops_table(plan: Plan, tz) -> pd.DataFrame:
@@ -155,58 +158,133 @@ def style_axis(ax: plt.Axes, title: str, xlabel: str, ylabel: str) -> None:
     ax.tick_params(colors=TEXT_MUTED)
 
 
-def plot_all(car: CarConfig, plan: Plan, constant: Plan | None, constant_name: str) -> plt.Figure:
-    fig, (speed_ax, soc_ax, time_ax) = plt.subplots(3, 1, figsize=(11, 10), constrained_layout=True)
+def driving_hours(plan: Plan) -> np.ndarray:
+    # Hours from the start to each segment's end with the nights left out: driving and control stops
+    arrival = plan.segments.arrival_utc
+    hours = ((arrival - pd.Timestamp(plan.start_utc)) / pd.Timedelta(hours=1)).to_numpy()
+    for _, night in plan.stops[plan.stops.kind == "night"].iterrows():
+        parked = (night.end_utc - night.start_utc) / pd.Timedelta(hours=1)
+        hours = hours - np.where(arrival >= night.end_utc, parked, 0.0)
+    return hours
+
+
+def minutes(m: float) -> str:
+    return f"{m:+.0f} min" if abs(m) < 90 else f"{m / 60:+.1f} h"
+
+
+def cut_longest(rows: list[tuple[str, float, str, str]]) -> list[tuple[str, float, str, str]]:
+    # When one bar is over 4 times the next longest (too slow costs a whole extra night), draw it
+    # twice the next one's length so the others stay readable; its label keeps the true value
+    values = sorted((value for _, value, _, _ in rows), reverse=True)
+    if len(values) < 2 or values[1] <= 0 or values[0] <= 4 * values[1]:
+        return rows
+    cap = 2 * values[1]
+    return [
+        (name, cap, f"{label} (bar cut)", color) if value > cap else (name, value, label, color)
+        for name, value, label, color in rows
+    ]
+
+
+def bars(ax: plt.Axes, rows: list[tuple[str, float, str, str]]) -> None:
+    # One horizontal bar per (name, value, label, colour), top to bottom, the label at the bar's end
+    values = np.array([value for _, value, _, _ in rows])
+    y = np.arange(len(rows))
+    ax.barh(y, values, height=0.6, color=[color for *_, color in rows])
+    ax.set_yticks(y, [name for name, *_ in rows], color=TEXT)
+    ax.invert_yaxis()  # the first row on top
+    for yi, (_, value, label, _) in enumerate(rows):
+        ax.annotate(
+            label,
+            (value, yi),
+            xytext=(4, 0),
+            textcoords="offset points",
+            va="center",
+            color=TEXT if value > 0 else TEXT_MUTED,
+        )
+    ax.set_xlim(min(0.0, values.min()), max(1.0, values.max()) * 1.35)  # room for the labels
+    ax.grid(False, axis="y")
+    ax.tick_params(axis="y", length=0)
+
+
+def plot_all(car: CarConfig, plans: dict[str, Plan | None], best: str | None) -> plt.Figure:
+    # Top: the time each constant speed loses against the optimiser, and the battery each leaves
+    # unused at the finish. Middle: how far ahead the optimiser is of the best constant speed, km by
+    # km. Bottom: the speed and the battery of the two along the route.
+    plan = plans["optimiser"]
+    constant = plans[best] if best else None
+    others = {name: p for name, p in plans.items() if name != "optimiser"}
+    floor = car.battery.min_soc * 100
+
+    fig = plt.figure(figsize=(13, 10), constrained_layout=True)
+    grid = fig.add_gridspec(3, 2, height_ratios=[0.8, 1, 1])
+    lost_ax, left_ax = fig.add_subplot(grid[0, 0]), fig.add_subplot(grid[0, 1])
+    lead_ax = fig.add_subplot(grid[1, :])
+    speed_ax, soc_ax = fig.add_subplot(grid[2, 0]), fig.add_subplot(grid[2, 1])
+
+    flat = (0.0, "battery runs flat", REFERENCE)
+    lost, left = [], [("optimiser", plan.final_soc * 100, f"{plan.final_soc:.1%}", OPTIMISER_COLOR)]
+    for name, p in others.items():
+        if p is None:
+            lost.append((name, *flat))
+            left.append((name, *flat))
+            continue
+        late = (p.total_time - plan.total_time).total_seconds() / 60
+        lost.append((name, late, minutes(late), CONSTANT_COLOR))
+        left.append((name, p.final_soc * 100, f"{p.final_soc:.1%}", CONSTANT_COLOR))
+    style_axis(
+        lost_ax, f"Time lost against the optimiser ({duration(plan.total_time)} in all)", "minutes", ""
+    )
+    bars(lost_ax, cut_longest(lost))
+    style_axis(left_ax, f"Battery left at the finish (dotted: the {floor:.0f} % floor)", "SoC, %", "")
+    bars(left_ax, left)
+    left_ax.axvline(floor, color=REFERENCE, linewidth=1, linestyle=":")
+
     seg = plan.segments
+    if constant is None:
+        lead_ax.text(0.5, 0.5, "every constant speed runs the battery flat", ha="center", color=TEXT_MUTED)
+        lead_ax.set_axis_off()
+    else:
+        km = seg.km_end.to_numpy()
+        theirs = np.interp(km, constant.segments.km_end, driving_hours(constant))
+        ahead = (theirs - driving_hours(plan)) * 60
+        lead_ax.axhline(0, color=REFERENCE, linewidth=1)
+        lead_ax.fill_between(km, 0, ahead, where=ahead >= 0, color=OPTIMISER_COLOR, alpha=0.15)
+        lead_ax.fill_between(km, 0, ahead, where=ahead < 0, color=CONSTANT_COLOR, alpha=0.15)
+        lead_ax.plot(km, ahead, color=OPTIMISER_COLOR, linewidth=2)
+        lead_ax.plot(km[-1], ahead[-1], "o", color=OPTIMISER_COLOR)
+        lead_ax.annotate(
+            f"{minutes(ahead[-1])} at the finish",
+            (km[-1], ahead[-1]),
+            xytext=(0, 22),
+            textcoords="offset points",
+            ha="right",
+            color=TEXT,
+        )
+        lead_ax.set_ylim(top=max(ahead.max(), 1.0) * 1.3)  # room for the label
+        style_axis(
+            lead_ax,
+            f"Minutes the optimiser is ahead of {best} at each km (driving time: nights left out)",
+            "km",
+            "minutes ahead",
+        )
 
     speed_ax.step(
-        seg.km_start, seg.speed_kmh, where="post", color=OPTIMISER_COLOR, linewidth=2, label="optimiser"
+        seg.km_start, seg.speed_kmh, where="post", color=OPTIMISER_COLOR, linewidth=1.5, label="optimiser"
     )
-    speed_ax.step(
-        SEGMENTS.km_start,
-        SEGMENTS.speed_limit_kmh,
-        where="post",
-        color=REFERENCE,
-        linewidth=1,
-        label="speed limit",
-    )
-    style_axis(speed_ax, "Target speed along the route", "km", "km/h")
-    speed_ax.legend(frameon=False, loc="center right")
-    speed_ax.set_ylim(40, 115)
-
     soc_ax.plot(seg.km_end, seg.soc * 100, color=OPTIMISER_COLOR, linewidth=2, label="optimiser")
+    speeds = seg.speed_kmh
     if constant is not None:
-        soc_ax.plot(
-            constant.segments.km_end,
-            constant.segments.soc * 100,
-            color=CONSTANT_COLOR,
-            linewidth=2,
-            linestyle="--",
-            label=constant_name,
-        )
-    soc_ax.axhline(car.battery.min_soc * 100, color=REFERENCE, linewidth=1, linestyle=":")
-    soc_ax.annotate(
-        "battery floor",
-        (0, car.battery.min_soc * 100),
-        xytext=(4, 4),
-        textcoords="offset points",
-        color=TEXT_MUTED,
-    )
+        line = {"color": CONSTANT_COLOR, "linewidth": 1.5, "linestyle": "--", "label": best}
+        speed_ax.step(constant.segments.km_start, constant.segments.speed_kmh, where="post", **line)
+        soc_ax.plot(constant.segments.km_end, constant.segments.soc * 100, **line)
+        speeds = pd.concat([speeds, constant.segments.speed_kmh])
+    style_axis(speed_ax, f"Target speed along the route (towns: {TOWN_KMH:g} km/h limit)", "km", "km/h")
+    speed_ax.set_ylim(speeds.min() - 10, speeds.max() + 12)  # room on top for the legend
+    speed_ax.legend(frameon=False, loc="upper center", ncols=2)
+    soc_ax.axhline(floor, color=REFERENCE, linewidth=1, linestyle=":")
+    style_axis(soc_ax, "Battery along the route (nights charge it)", "km", "SoC, %")
     soc_ax.set_ylim(0, 105)
-    style_axis(soc_ax, "Battery along the route (nights charge it where the car stops)", "km", "SoC, %")
     soc_ax.legend(frameon=False, loc="upper right")
-
-    def progress(p: Plan) -> tuple[np.ndarray, np.ndarray]:
-        hours = (p.segments.arrival_utc - pd.Timestamp(p.start_utc)).dt.total_seconds() / 3600
-        return np.r_[0.0, hours.to_numpy()], np.r_[p.segments.km_start.iloc[0], p.segments.km_end.to_numpy()]
-
-    time_ax.plot(*progress(plan), color=OPTIMISER_COLOR, linewidth=2, label="optimiser")
-    if constant is not None:
-        time_ax.plot(
-            *progress(constant), color=CONSTANT_COLOR, linewidth=2, linestyle="--", label=constant_name
-        )
-    style_axis(time_ax, "Where the car is (flat: nights and control stops)", "hours since the start", "km")
-    time_ax.legend(frameon=False, loc="lower right")
     return fig
 
 
@@ -221,12 +299,15 @@ def main() -> None:
     start = RULES.race_start_utc(FIRST_DAY)
     tz = RULES.clock(RULES.start.km)
 
+    # Nothing else prints for about a minute, so say what is running
+    print(f"Planning {RULES.finish.km:g} km with the optimiser (15-30 s)...", flush=True)
     t0 = time.perf_counter()
     plan = optimise(car, SEGMENTS, weather, RULES, start, START_SOC)
     took = time.perf_counter() - t0
 
     plans: dict[str, Plan | None] = {"optimiser": plan}
     for kmh in CONSTANT_SPEEDS_KMH:
+        print(f"Driving it at a constant {kmh:g} km/h...", flush=True)
         try:  # a constant speed is the optimiser with one speed to choose from
             plans[f"constant {kmh:g} km/h"] = optimise(
                 car, SEGMENTS, weather, RULES, start, START_SOC, speeds_kmh=[kmh]
@@ -245,7 +326,7 @@ def main() -> None:
         print(days_table(plan, tz).to_string())
 
     if SHOW_PLOTS or SAVE_PLOT_TO:
-        fig = plot_all(car, plan, finished.get(best), best or "")
+        fig = plot_all(car, plans, best)
         if SAVE_PLOT_TO:
             fig.savefig(SAVE_PLOT_TO, dpi=130)
         if SHOW_PLOTS:

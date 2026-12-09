@@ -409,7 +409,7 @@ speed keeps the SoC above the floor.
 |---|---|---|---|
 | `segment_id`, `km_start`, `km_end` | as in `segments.parquet` | | |
 | `speed_kmh` | float64 | km/h | Target speed: the stage's speed capped by the segment's limit and the car's top speed |
-| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end (after a night there, the next day) |
+| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end, before any stop there; a segment driven after a night arrives the next day |
 | `soc` | float64 | 0–1 | State of charge at the segment's end |
 
 `Plan.stops`: every control stop and night, in order: `kind` (`control_stop` or `night`), `km`,
@@ -423,6 +423,39 @@ Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the low
   a bin with an earlier one (smaller bins keep more, slower); sun and weather are read at the stage's
   middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
   car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
+
+## Plan check and forecast loop (v1)
+
+Not a file: what `plan_until_consistent(car, segments, weather, rules, start_utc, start_soc)` returns
+(`solar_race_planner.model.forecast_loop`, MOD-07), a `LoopResult`: the last `plan` (a speed plan,
+above), its `check`, the `log` and `settled`. It plans, re-interpolates the forecast at every
+segment's own planned time (WX-06) and drives the plan's speeds and stops again segment by segment
+(`check_plan`); when that takes the SoC below the floor, it plans again keeping the difference as a
+margin above the floor, at most 4 times. `settled` is false when no plan passed (after 4, or when a
+plan with the margin is impossible); its check then says where the SoC goes below the floor. Raises
+`ValueError` only when not even the first plan is possible.
+
+`check`: one row per segment, in driving order.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `segment_id`, `km_end` | as in the plan | | |
+| `arrival_utc` | timestamp (UTC) | | The plan's ETA at the segment's end |
+| `ghi_w_m2` | float64 | W/m² | Forecast GHI on the segment at the middle of the time on it: what `GET /forecast` shows |
+| `headwind_ms` | float64 | m/s | Wind along the route at car height then: + against the car |
+| `soc` | float64 | 0–1 | SoC at the segment's end in the check; can go below the floor, or below 0 (the energy missing) |
+
+`log`: one row per iteration, for the back-test to show the convergence: `iteration`,
+`planning_floor` (the floor the plan was made with: the car's plus the margin), `finish_utc`,
+`eta_change_min` (the most any segment's ETA moved since the previous plan, nights left out; NaN for
+the first), `planned_min_soc` and `checked_min_soc` (the lowest SoC after a segment, in the plan and
+in the check).
+
+- **Why it checks instead of only re-planning:** the optimiser already reads the forecast at the
+  arrival time of every way it tries, so planning again with the forecast at the new ETAs gives the
+  same plan (ETAs change by 0 min). What it approximates is reading the weather at one segment and one
+  time per stage; the check reads every segment at its own time, and the stops every 10 minutes.
+- **No oscillation:** the margin only grows, so the loop cannot swing between two plans.
 
 ## `data/evaluation/baselines.parquet` (v1)
 
