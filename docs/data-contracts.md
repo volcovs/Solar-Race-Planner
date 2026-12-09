@@ -428,6 +428,53 @@ in the check).
   time per stage; the check reads every segment at its own time, and the stops every 10 minutes.
 - **No oscillation:** the margin only grows, so the loop cannot swing between two plans.
 
+## Risk check: plan on P50, protect P10 (v1)
+
+Not a file: what `check_risk(car, segments, weather, rules, plan, start_soc, weather_p10=..., weather_p90=...)`
+returns (`solar_race_planner.model.risk`, MOD-08), a `RiskResult`. It drives the plan's speeds and stops
+with MOD-07's `check_plan` on three days: the forecast's (`weather`, the median), a pessimistic one and
+an optimistic one. About 1 s on the demo route.
+
+`quantile_forecast(forecast, headings, side)` makes those days from `forecast.parquet` v3 (WX-04), in
+the forecast's own columns, to give to `SegmentWeather` (WX-06) like the forecast itself (so the GHI
+quantile is read as an hourly mean too):
+
+| | `side="p10"` (pessimistic) | `side="p90"` (optimistic) |
+|---|---|---|
+| GHI (`shortwave_radiation`) | `ghi_p10`, never above the forecast's | `ghi_p90`, never below it |
+| DNI, DHI | scaled with the GHI | scaled with the GHI; where the forecast has no sun, the P90's is all diffuse |
+| Wind along the road | `headwind_p90`, never below the forecast's | `headwind_p10`, never above it |
+| Wind across the road | the forecast's | the forecast's |
+
+`headings` is the travel direction per `point_id` (`ingest.open_meteo_ensemble.point_headings`), the
+direction the ensemble's headwind is measured along. Where the ensemble has no value (beyond its range,
+a model without one) the forecast is kept: no spread there. Raises `ValueError` when the forecast has no
+ensemble values at all, or a point has no heading.
+
+`band`: one row per segment, in driving order.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `segment_id`, `km_end` | as in the plan | | |
+| `soc` | float64 | 0–1 | SoC at the segment's end on the forecast's day (MOD-07's check) |
+| `soc_p10` | float64 | 0–1 | The same on the pessimistic day; below 0 the battery would be flat (the energy missing) |
+| `soc_p90` | float64 | 0–1 | The same on the optimistic day |
+
+`safe_under_p10`: `soc_p10` stays at or above the car's `min_soc` everywhere. `first_unsafe_km`: the
+`km_end` of the first segment where it does not (null when safe). The band and the flag are what
+`GET /plan` shows as `soc_p10`, `soc_p90` and `safe_under_p10`; its 0–1 fields clip values below 0.
+
+- **A conservative bound:** P10 sun and P90 headwind at every point and every hour at once is a worse
+  day than any real one, which is cloudier than its median in some places and sunnier in others.
+  "Unsafe" means no margin if the whole day goes badly, not a plan that will fail.
+- **Never better than the plan:** each quantile is capped at the forecast, so the pessimistic day has
+  no more sun and no less headwind than the forecast's, and the band holds the planned SoC.
+- **The optional re-plan:** a plan that is safe under P10 is planned on the pessimistic day itself,
+  `plan_until_consistent(car, segments, weather_p10, ...)` (MOD-07). A higher floor on the P50 plan
+  does not get there on a whole race: the shortfall adds up day after day (on the demo route, 8 % less
+  sun and 1 m/s more headwind come to more than the whole battery), and a plan that survives the P10 day
+  is one the optimiser could pick on that day, so the one it picks there is at least as fast.
+
 ## `data/evaluation/baselines.parquet` (v1)
 
 Baseline array-power forecasts for the reference race, written by
