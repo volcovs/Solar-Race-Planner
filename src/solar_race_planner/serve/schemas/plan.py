@@ -1,9 +1,11 @@
 """Speed and energy plan schemas."""
 
 from datetime import datetime
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
+from solar_race_planner.model.car import CarConfig
 from solar_race_planner.serve.schemas.provenance import ProvenanceMetadata
 
 
@@ -52,6 +54,16 @@ class PlanRunRequest(BaseModel):
 
     car_profile_name: str = Field(default="reference-car", description="Car profile config name")
     start_km: float = Field(default=0.0, ge=0.0, le=3026.9, description="Current position in km")
-    start_time: datetime = Field(description="Race or segment start time (UTC)")
+    start_time: AwareDatetime = Field(description="Race or segment start time, ISO 8601 with a zone")
     start_soc: float = Field(default=1.0, ge=0.0, le=1.0, description="Initial battery State of Charge")
-    target_p_band: str = Field(default="P50", description="Target risk band (P10, P50, P90)")
+    target_p_band: Literal["P10", "P50", "P90"] = Field(
+        default="P50", description="Forecast band the speeds are planned on (P10, P50, P90)"
+    )
+    car: CarConfig | None = Field(
+        default=None, description="Car profile; replaces car_profile_name when given"
+    )
+
+    @field_validator("target_p_band", mode="before")
+    @classmethod
+    def _upper_band(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value

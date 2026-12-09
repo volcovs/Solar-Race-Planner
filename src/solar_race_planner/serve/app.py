@@ -1,12 +1,37 @@
 """API entry point with OpenAPI metadata and modular routers."""
 
+import logging
 import os
+from dataclasses import asdict
+from functools import lru_cache
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 
 from solar_race_planner import __version__
-from solar_race_planner.serve.routers import plan, route, telemetry, weather
+from solar_race_planner.assistant.assistant import ask, live_configured, offline
+from solar_race_planner.assistant.limits import RateLimiter
+from solar_race_planner.assistant.tools import SamplePlanSource
+from solar_race_planner.model.car import CarConfig
+from solar_race_planner.serve.routers import (
+    jobs,
+    live,
+    plan,
+    plan_export,
+    route,
+    strategy,
+    telemetry,
+    weather,
+)
+
+# Our own log lines (e.g. each assistant tool call) at INFO, next to uvicorn's.
+package_log = logging.getLogger("solar_race_planner")
+if not package_log.handlers:
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    package_log.addHandler(handler)
+    package_log.setLevel(logging.INFO)
 
 # OpenAPI documentation tags metadata
 tags_metadata = [
@@ -25,6 +50,14 @@ tags_metadata = [
     {
         "name": "Plans",
         "description": "Speed optimization profiles, battery SoC predictions and re-planning.",
+    },
+    {
+        "name": "Web app",
+        "description": "Route GeoJSON, latest plan and forecast along it: cached, in the web app's shapes.",
+    },
+    {
+        "name": "Jobs",
+        "description": "Background optimisation jobs, stored in the database and polled for their result.",
     },
     {
         "name": "Telemetry",
@@ -66,4 +99,39 @@ def health() -> dict:
 app.include_router(route.router, prefix="/api/v1")
 app.include_router(weather.router, prefix="/api/v1")
 app.include_router(plan.router, prefix="/api/v1")
+app.include_router(plan_export.router, prefix="/api/v1")
 app.include_router(telemetry.router, prefix="/api/v1")
+
+# The web app's endpoints are served at the root, where it calls them (frontend/src/lib/api.ts)
+# and where `status_url` points: route, plan and forecast reads, jobs, re-plan and scenarios.
+app.include_router(live.router)
+app.include_router(strategy.router)
+app.include_router(jobs.router)
+
+
+class AssistantQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+
+
+@lru_cache(maxsize=1)
+def plan_source() -> SamplePlanSource:
+    """The sample plan until /plan and /scenarios exist (BE-04, BE-05)."""
+    return SamplePlanSource(CarConfig.from_yaml())
+
+
+# Each live question is a Gemini call (limited on the free tier): cap them, and answer from the
+# canned templates beyond the cap.
+limiter = RateLimiter(
+    per_minute=int(os.environ.get("SRP_ASSISTANT_PER_MINUTE", "10")),
+    per_day=int(os.environ.get("SRP_ASSISTANT_PER_DAY", "300")),
+)
+
+
+@app.post("/assistant")
+def assistant(body: AssistantQuestion, request: Request) -> dict:
+    """Answer a question about the plan in plain language; see docs/data-contracts.md."""
+    if live_configured():
+        refused = limiter.check(request.client.host if request.client else "unknown")
+        if refused:
+            return asdict(offline(body.question, plan_source(), refused))
+    return asdict(ask(body.question, plan_source()))

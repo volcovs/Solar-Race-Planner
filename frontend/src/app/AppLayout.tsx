@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
+import { AssistantWidget } from "../components/assistant/AssistantWidget";
 import { DataBanner } from "../components/DataBanner";
 import { InstallHint } from "../components/InstallHint";
 import { SiteFooter } from "../components/SiteFooter";
@@ -73,6 +74,7 @@ export function AppLayout() {
       {/* The map fills the screen like an app; everywhere else the page ends with the footer. */}
       {pathname !== "/map" && <SiteFooter />}
       <UpdatePrompt />
+      <AssistantWidget />
     </div>
   );
 }

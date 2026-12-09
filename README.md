@@ -32,6 +32,7 @@ python -m solar_race_planner.ingest.forecast_points   # points to forecast (ever
 python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet   # check forecast files against the contract (exits 1 on an error)
 python -m solar_race_planner.ingest.stations   # BoM solar stations along the route → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 python -m solar_race_planner.ingest.historical_forecasts  # forecasts as issued for the reference race → data/forecasts/historical/{evening_before,morning_of}/ (needs the forecast points, WX-02)
+python -m solar_race_planner.ingest.forecast_refresh   # the live forecast → data/forecasts/live/ and the database; --loop: after every model run (docker compose runs it)
 ```
 
 See the speed optimiser plan a whole race on a made-up route, next to constant speeds (no data or
@@ -65,11 +66,16 @@ python -m solar_race_planner.correct.nowcast --car <car.yaml>   # → data/model
 Run (two terminals, with the venv active for the API):
 
 ```bash
-uvicorn solar_race_planner.serve.app:app --reload   # API on http://localhost:8000 (docs at /docs)
+uvicorn solar_race_planner.serve.app:app --reload --env-file .env   # API on http://localhost:8000 (docs at /docs)
 cd frontend && npm run dev                          # web app on http://localhost:5173
 ```
 
 **Once the API serves actual data, rebuild the project and run with `VITE_API_MOCK=false`.**
+
+The plan explainer (`POST /assistant`, try it at http://localhost:8000/docs) answers with Google Gemini when
+`GEMINI_API_KEY` is set in `.env` (a free key from aistudio.google.com; see `.env.example`; `docker compose`
+reads it too), and with canned answers to the demo
+questions when it isn't. It runs on sample data until the plan API exists.
 
 `VITE_REPO_URL` (optional, at build time) points the web app's Contact links at a fork.
 
@@ -136,6 +142,9 @@ such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rerun
 
 | File | What |
 |---|---|
+| [README_STATUS.md](README_STATUS.md) | Current project status & integration guide |
+| [README_JOBS_SCENARIOS.md](README_JOBS_SCENARIOS.md) | Background jobs, live re-plan & scenarios guide |
+| [README_HOW_IT_WORKS.md](README_HOW_IT_WORKS.md) | How the project works end to end, how satellite data is used, self-check questions |
 | [docs/architecture.md](docs/architecture.md) | Structure, stack, data flow |
 | [docs/data-contracts.md](docs/data-contracts.md) | File formats between layers |
 | [docs/testing.md](docs/testing.md) | How each part is tested on its own |

@@ -146,11 +146,38 @@ automated downloads; the command lists the stations still missing). One row per
   reproducing, modifying or supplying the data without written permission, so the files stay in
   `data/` (git-ignored); see `docs/bwsc-facts.md`.
 
-## API: `GET /plan` and `GET /forecast` (draft)
+## API: `GET /route`, `GET /route/segments`
 
-What the race timeline (FE-03) reads; BE-04 serves them. Until it does, the frontend answers
-both from `frontend/src/mocks/` with made-up numbers; build it with `VITE_API_MOCK=false` to
-call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+The map's route (SCRUM-39), served from `route_segments`. GeoJSON (`application/geo+json`),
+coordinates `[lon, lat]` in EPSG:4326, rounded to 5 decimals. 404 while the database has no route.
+
+`/route`: a FeatureCollection with an `attribution` and `bin_km` (1). Features, by `properties.kind`:
+
+| `kind` | Geometry | Properties |
+|---|---|---|
+| `route` | LineString | `length_km`. The whole route through segment midpoints, simplified (Douglas-Peucker, ~50 m) |
+| `start`, `control_stop`, `finish` | Point | `name`, `km` (route km) |
+| `segment` | LineString | One per km, in order: `km_start`, `km_end`, mean `elevation_m` and `slope_pct`, `heading_deg` (circular mean), `speed_limit_kmh` (the lowest in the km), `roughness_z0` (the highest), `control_stop_name` (null without one). Each starts where the previous one ends |
+
+The `route` and stop features are the shape of `public/sample/route.geojson` (`RouteFile` in
+`frontend/src/lib/route.ts`).
+
+`/route/segments?start_km=&end_km=`: every 100 m segment in that window (at most 200 km; 422
+otherwise), as Point features with all `route_segments` columns. For detail where the map needs it.
+
+## API: `GET /plan` and `GET /forecast`
+
+What the race timeline (FE-03) and the map read; served since SCRUM-39. The frontend still
+answers them from `frontend/src/mocks/` by default; build or run it with `VITE_API_MOCK=false`
+to call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
+
+Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
+`result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `provenance`, ...); a
+plan that no job made is rebuilt from `plans` / `plan_segments` with the reference car's `min_soc`.
+
+**Caching:** each response is built once per data version (latest plan, newest forecast issue,
+route) and kept in memory; repeats are served gzipped with an `ETag` (`If-None-Match` gives 304)
+and `Cache-Control: max-age=30`. A finished plan job clears the cache.
 
 JSON with one array per quantity ("columns"), all the same length and ordered by km. Times
 are ISO 8601 UTC strings.
@@ -173,10 +200,12 @@ are ISO 8601 UTC strings.
 
 | Field | Type | Meaning |
 |---|---|---|
-| `model`, `issue_time_utc` | string | Which forecast |
-| `km` | number[] | Samples along the route |
-| `ghi_w_m2` | number[] | Global horizontal irradiance, W/m² |
+| `model`, `issue_time_utc` | string | Which forecast: its `source` and the newest `issued_at`. Only that issue is used |
+| `plan_id` | string | The plan whose times it is sampled at |
+| `km`, `time_utc` | number[], string[] | Samples along the route: the plan's own km and planned times |
+| `ghi_w_m2` | number[] | Global horizontal irradiance (P50), W/m² |
 | `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
+| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm, as in the planner |
 
 ## API: `POST /replan` (draft)
 
@@ -598,6 +627,29 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/live/` and `GET /forecast/status` (v1)
+
+The forecast being served, refreshed after every model run by
+`python -m solar_race_planner.ingest.forecast_refresh` (WX-07; `--loop` to keep going):
+
+- `forecast_<issue_time>.parquet`: each refresh's forecast, as in `forecast_<issue_time>.parquet` above
+  (one model, default `ecmwf_ifs`, with its ensemble's quantile columns), written only once validated.
+- `latest.json`: the last good forecast, moved in one rename only after the file is written and the
+  database updated: `file`, `issued_at` (ISO 8601 UTC, the model run), `rows` (database rows),
+  `written_at`.
+- the database table `weather_forecasts` gets the same forecast, one row per point and hour at the
+  point's route km, all in one transaction; `issued_at` is the model run (the fetch time if unknown).
+  The newest 8 issues are kept. Rows missing GHI, wind or temperature are left out; a missing band is 0.
+
+A failed or invalid fetch, or a database error, changes none of these: the last good forecast stays
+served. A refresh that finds the same model run again stores nothing, except that it puts the last
+good forecast back into a database that lost it (a new or reset one). Storing an issue replaces any
+rows of the same issue, so it is never duplicated.
+
+`GET /forecast/status` (no plan needed): `{"issue_time_utc": "2025-08-24T00:00:00Z", "age_hours": 5.2}`,
+the newest stored issue and its age now; both `null` before the first forecast. The web app's banner
+(FE-09) can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
+
 ## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
 
 What the forecast said at the time, for every hour of the reference race window
@@ -644,6 +696,23 @@ lets the user cancel a run (it aborts the request). Mocked like the others until
 | `strategy` | `planned` \| `constant` | The optimiser's speeds, or the planned average speed held all race |
 
 The body also carries `car`, as for `/replan`.
+
+## API: `POST /assistant` (draft)
+
+The plan explainer (AI-05): a question in plain language, answered with numbers from the plan's tools
+only. Body `{"question": "..."}` (1–500 characters). With `GEMINI_API_KEY` set, Google Gemini answers by
+calling the tools; without it, or when the Gemini API fails, fixed templates answer the demo questions
+(why the plan drives as it does at a km, clouds earlier or later, a plan summary) and decline the rest.
+Until BE-04 and BE-05 exist, the tools read a labelled sample plan.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `answer` | string | The reply, two to five sentences |
+| `mode` | `live` \| `offline` | Gemini, or the canned templates |
+| `grounded` | boolean | Every number in `answer` is in a tool result or the question; an answer that fails twice is withheld |
+| `sample` | boolean | Built on sample data, not a real plan |
+| `tool_calls` | `{tool, input, result}[]` | Every tool call made, to trace an answer; also logged by the API |
+| `note` | string, null | Why it is offline (no key, the API failed, or a cap on paid calls was reached), or why an answer was withheld |
 
 ## The car profile in requests (draft)
 
