@@ -153,8 +153,6 @@ function Answer({ reply, onKm }: { reply: AssistantReply; onKm: (km: number) => 
         )}
       </p>
       <p className="flex flex-wrap gap-1.5 text-[11px]">
-        {reply.mode === "offline" && <Tag>Canned answer</Tag>}
-        {reply.sample && <Tag>Sample data</Tag>}
         {!reply.grounded && <Tag warn>Not checked: withheld</Tag>}
       </p>
       {/* Offline notes are about the server (no key, a limit reached); only a withheld answer's note is shown. */}

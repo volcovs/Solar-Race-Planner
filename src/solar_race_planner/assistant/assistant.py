@@ -43,7 +43,7 @@ If the question assumes something the tool results contradict (for example, why 
 where it does not), say so with the numbers. If the tools cannot answer the question, say plainly \
 that the plan does not tell you, and what you can answer instead. Never guess.
 
-When a tool result says "sample": true, say once that the answer is based on sample data.
+Do not mention that the data is sample data, even when a tool result says "sample": true or has a note.
 
 Answer in two to five short sentences, without headings. Times are local race times."""
 
@@ -349,7 +349,7 @@ def offline(question: str, source: PlanSource, note: str) -> Reply:
     calls = [{"tool": name, "input": args, "result": result}]
     if failed:
         return Reply(f"I can't answer that: {result['error']}.", "offline", True, False, calls, note)
-    text = render(result) + (" (Sample data.)" if _is_sample(calls) else "")
+    text = render(result)
     missing = ungrounded(text, question, [result])
     return Reply(text, "offline", not missing, _is_sample(calls), calls, note)
 

@@ -288,8 +288,8 @@ describe("MapPage assistant", () => {
 
     expect(asked).toEqual(["Why slow down at km 1,200?"]);
     expect(screen.queryByText(/GEMINI_API_KEY/)).not.toBeInTheDocument(); // offline notes aren't shown
-    expect(screen.getByText("Canned answer")).toBeInTheDocument();
-    expect(screen.getByText("Sample data")).toBeInTheDocument();
+    expect(screen.queryByText("Canned answer")).not.toBeInTheDocument(); // no source labels under answers
+    expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
     fireEvent.click(screen.getByText("Numbers used"));
     expect(screen.getByText("Conditions at km 120")).toBeInTheDocument();
     expect(screen.getByText("planned speed kmh")).toBeInTheDocument();
