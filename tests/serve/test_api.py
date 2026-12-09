@@ -75,6 +75,13 @@ def test_openapi_docs_available():
     assert "/api/v1/plan/latest" in schema["paths"]
 
 
+def test_the_plan_schema_says_where_the_pessimistic_day_breaks_the_floor():
+    # MOD-10: the plan carries MOD-08's first_unsafe_km (null when safe under P10)
+    plan = client.get("/openapi.json").json()["components"]["schemas"]["PlanResponseOut"]
+    assert "first_unsafe_km" in plan["properties"]
+    assert "first_unsafe_km" not in plan.get("required", [])
+
+
 def test_route_endpoint_returns_empty_when_db_has_no_segments():
     """Route endpoint returns valid response with empty segments when DB is empty."""
     response = client.get("/api/v1/route?start_km=10&end_km=50")

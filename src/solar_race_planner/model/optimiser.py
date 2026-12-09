@@ -109,12 +109,36 @@ def optimise(
 ) -> Plan:
     # The fastest plan from the first segment's start to the finish with the SoC never below the
     # car's floor. Raises ValueError when no speed in speeds_kmh can keep it there.
-    if not car.battery.min_soc <= start_soc <= 1:
-        raise ValueError(f"start_soc {start_soc} is outside {car.battery.min_soc} .. 1")
+    options = {"stops_done": stops_done, "stage_km": stage_km, "speeds_kmh": speeds_kmh, "soc_step": soc_step}
+    return optimiser(car, segments, weather, rules, start_utc, start_soc, **options)(car.battery.min_soc)
+
+
+def optimiser(
+    car: CarConfig,
+    segments: pd.DataFrame,
+    weather,
+    rules: RaceRules,
+    start_utc: datetime,
+    start_soc: float = 1.0,
+    *,
+    stops_done: int | None = None,
+    stage_km: float = DEFAULT_STAGE_KM,
+    speeds_kmh=DEFAULT_SPEEDS_KMH,
+    soc_step: float = DEFAULT_SOC_STEP,
+):
+    # optimise() as a function of the floor: floor -> the fastest plan with the SoC never below it.
+    # The route, rules and weather are laid out once (most of the work), so re-planning with a margin
+    # (MOD-07) only searches again. Each call raises ValueError as optimise() does.
     if soc_step <= 0:
         raise ValueError(f"soc_step must be > 0, got {soc_step}")
     trip = _Trip(car, segments, weather, rules, start_utc, stops_done, stage_km, speeds_kmh)
-    return trip.replay(trip.search(start_soc, soc_step), start_soc)
+
+    def plan_above(floor: float) -> Plan:
+        if not floor <= start_soc <= 1:
+            raise ValueError(f"start_soc {start_soc} is outside {floor} .. 1")
+        return trip.replay(trip.search(start_soc, soc_step, floor), start_soc)
+
+    return plan_above
 
 
 def _edges(segments: pd.DataFrame) -> np.ndarray:
@@ -358,10 +382,9 @@ class _Trip:
         soc = min(1.0, start_soc + sum(e[3] for e in events) / self.car.battery.capacity_wh)
         return _States(np.array([t]), np.array([soc]), np.array([close])), events
 
-    def search(self, start_soc: float, soc_step: float) -> list[int]:
+    def search(self, start_soc: float, soc_step: float, floor: float) -> list[int]:
         # The dynamic programme: the speed (index in self.speeds) for each stage on the earliest way
-        # to the finish.
-        floor = self.car.battery.min_soc
+        # to the finish with the SoC never below `floor`.
         layers = [self._start(start_soc)[0]]
         for k in range(len(self.bounds) - 1):
             leg = self._drive(k, layers[-1], self.speeds)

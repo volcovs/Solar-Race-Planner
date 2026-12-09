@@ -65,6 +65,17 @@ def test_the_check_gives_the_plans_soc_when_the_weather_is_the_same_everywhere()
     assert check.soc.iloc[-1] == pytest.approx(0.5 + (250 - drive_wh) / 10_000)
 
 
+def test_the_check_gives_the_array_and_drivetrain_power_on_each_segment():
+    # For the plan's power curves (GET /plan, MOD-10). 500 W/m^2 on 4 m^2 at 25 %: 500 W from the
+    # array. At 110 km/h the drivetrain takes 18.61 Wh/km x 110 km/h = 2047 W (no losses).
+    car, weather, rules = make_car(capacity_wh=10_000.0), SameWeather(ghi_w_m2=500), race_rules(20.0)
+    plan = optimise(car, road(20.0), weather, rules, at("08:00"), start_soc=0.5)
+    check = check_plan(car, road(20.0), weather, rules, plan, start_soc=0.5)
+
+    assert check.array_w.to_numpy() == pytest.approx(np.full(200, 500.0))
+    assert check.motor_w.to_numpy() == pytest.approx(np.full(200, wh_per_km(110) * 110))
+
+
 def test_the_check_charges_overnight_only_while_the_pack_is_unsealed():
     # From 16:50 at 110 km/h: the night at km 18.4 charges 500 W for exactly 4 h (17:00:02-19:15 and
     # 06:15-08:00:02) = 2000 Wh, and the 20 km take 20 x 18.61 Wh - 500 W x 654.5 s.

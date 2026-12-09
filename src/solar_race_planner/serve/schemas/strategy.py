@@ -70,8 +70,11 @@ class PlanResponseOut(BaseModel):
     finish_eta: str
     total_time_hours: float
     safe_under_p10: bool = Field(description="The battery stays at or above min_soc even under P10")
+    first_unsafe_km: float | None = Field(
+        None, description="Where the P10 SoC first goes below min_soc (null when safe_under_p10)"
+    )
     feasible: bool = Field(description="The battery stays at or above min_soc on the planned band")
-    cruise_kmh: float
+    cruise_kmh: float = Field(description="The plan's average speed while moving (stops and nights left out)")
     inputs: dict[str, Any]
     provenance: dict[str, Any]
 

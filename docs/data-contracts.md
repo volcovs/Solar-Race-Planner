@@ -172,8 +172,9 @@ answers them from `frontend/src/mocks/` by default; build or run it with `VITE_A
 to call the real API. The TypeScript types are in `frontend/src/lib/plan.ts`.
 
 Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
-`result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `provenance`, ...); a
-plan that no job made is rebuilt from `plans` / `plan_segments` with the reference car's `min_soc`.
+`result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `first_unsafe_km`,
+`feasible`, `provenance`, ...); a plan that no job made is rebuilt from `plans` / `plan_segments` with
+the reference car's `min_soc`. How the plan is made: see "Planner: from the database to a plan" below.
 
 **Caching:** each response is built once per data version (latest plan, newest forecast issue,
 route) and kept in memory; repeats are served gzipped with an `ETag` (`If-None-Match` gives 304)
@@ -205,7 +206,7 @@ are ISO 8601 UTC strings.
 | `km`, `time_utc` | number[], string[] | Samples along the route: the plan's own km and planned times |
 | `ghi_w_m2` | number[] | Global horizontal irradiance (P50), W/m² |
 | `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
-| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm, as in the planner |
+| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm. The planner (MOD-10) fills only the times the forecast has none for (before its first or after its last) with the clear sky |
 
 ## API: `POST /replan` (draft)
 
@@ -423,6 +424,9 @@ Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the low
   a bin with an earlier one (smaller bins keep more, slower); sun and weather are read at the stage's
   middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
   car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
+- **Planning again with another floor:** `optimiser(...)` takes the same inputs and returns
+  `floor -> Plan`. The route, rules and weather are laid out once (most of the time), so MOD-07's loop,
+  which plans again with a margin, only searches again.
 
 ## Plan check and forecast loop (v1)
 
@@ -444,6 +448,8 @@ plan with the margin is impossible); its check then says where the SoC goes belo
 | `ghi_w_m2` | float64 | W/m² | Forecast GHI on the segment at the middle of the time on it: what `GET /forecast` shows |
 | `headwind_ms` | float64 | m/s | Wind along the route at car height then: + against the car |
 | `soc` | float64 | 0–1 | SoC at the segment's end in the check; can go below the floor, or below 0 (the energy missing) |
+| `array_w` | float64 | W | Mean power from the array while driving the segment (MOD-10: `GET /plan`'s solar curve) |
+| `motor_w` | float64 | W | Mean power the drivetrain takes from the battery bus while driving it (− where regen gives some back) |
 
 `log`: one row per iteration, for the back-test to show the convergence: `iteration`,
 `planning_floor` (the floor the plan was made with: the car's plus the margin), `finish_utc`,
@@ -503,6 +509,42 @@ ensemble values at all, or a point has no heading.
   does not get there on a whole race: the shortfall adds up day after day (on the demo route, 8 % less
   sun and 1 m/s more headwind come to more than the whole battery), and a plan that survives the P10 day
   is one the optimiser could pick on that day, so the one it picks there is at least as fast.
+
+## Planner: from the database to a plan (v1)
+
+Not a file: how `plan_race(data, inputs)` (`solar_race_planner.model.planner`, MOD-10) makes what
+`POST /plan/run`, `POST /replan` and `POST /scenarios` answer (`provenance.model_name`
+`dp_forecast_loop_v1`). `model/plan_bridge.py` turns the stored data into the MOD modules' inputs:
+
+| MOD input | From |
+|---|---|
+| `segments` | `route_segments`: the route's km points from where the car is (`start_km`) to the finish, with a cut at each control stop and clock border ahead; each segment has the road of the point it starts after (heading, limit, grade, `z0_m` from `route_segments.roughness_z0`, averaged as logarithms) |
+| `rules` | `race_rules_for`: MOD-05's `RaceRules.from_config` on the race config, with the route's own control stops and end |
+| P50 weather | `weather_forecasts` as a WX-06 forecast table (`forecast_table`: the latest issue per km and time; the step is the most common gap; DNI and DHI only when given wherever there is sun, else the energy model splits the GHI) |
+| P10 and P90 weather | MOD-08's `quantile_forecast` from `ghi_p10` / `ghi_p90`; when no row has a band (all three 0), 80 % and 110 % of the forecast's sun, said in `provenance.notes` |
+
+Then: MOD-07's loop on the requested band (`weather`) with the speeds 40–110 km/h every 5, 25 km
+stages and 1 % SoC bins (`PLAN_OPTIONS`); MOD-08's check on the plan's speeds and stops gives `soc`,
+`soc_p10`, `soc_p90` (clipped to 0–1), `safe_under_p10` and `first_unsafe_km`; MOD-07's check on the
+requested band gives `feasible` and the power curves (`array_w`, `motor_w`).
+
+- **Strategies:** `planned` is the loop's plan; `constant` holds its average moving speed (`cruise_kmh`)
+  everywhere the limits allow, through the same rules, whatever it does to the battery (so `feasible`
+  can be false).
+- **No speed keeps the floor:** the plan is the slowest speed (40 km/h), `feasible` false, and
+  `provenance.notes` says so.
+- **Where the forecast does not reach:** no rows at all, a clear sky (the backend's curve) at 80 %,
+  95 % and 100 % for P10, P50 and P90, calm and 25 °C; the times before the first or after the last
+  forecast time, the same clear sky, with the share of the route in `provenance.notes`.
+- **`weather_shift_h`:** the car meets at time t the clouds forecast for t − shift, as their share of
+  the clear sky then (at most 1.2), under the sun of t.
+- **Race days:** each night on the way ends one; numbered by local date (Darwin) from the day the car
+  sets off.
+- **Time:** about 4–5 s for the whole race (most of it the optimiser; the loop usually checks twice,
+  and lays the route out once for both). `POST /scenarios` runs up to three in a row.
+- **Not yet:** `weather_forecasts` has no headwind quantiles, so the band from a stored forecast is the
+  sun's only; `GET /forecast` still samples with the backend's own `Weather` (nearest point, clear sky
+  beyond 50 km or 3 h).
 
 ## `data/evaluation/baselines.parquet` (v1)
 
