@@ -182,6 +182,7 @@ python -m solar_race_planner.ingest.forecast_points   # forecast points → data
 python -m solar_race_planner.ingest.forecast_contract validate data/forecasts/forecast_*.parquet   # check forecast files (exits 1 on an error)
 python -m solar_race_planner.ingest.stations          # BoM solar stations → data/stations/ (daily files from BoM by hand, see docs/data-contracts.md)
 python -m solar_race_planner.ingest.historical_forecasts   # forecasts as issued for the reference race → data/forecasts/historical/
+python -m solar_race_planner.ingest.forecast_refresh      # the live forecast → data/forecasts/live/ and the database; --loop: after every model run (docker compose runs it)
 ```
 
 Elevation, roughness and tree cover use Google Earth Engine (`pip install -e ".[gee]"` and a
@@ -241,12 +242,17 @@ There are three ways to run it.
 **Two terminals**, with the venv active for the API:
 
 ```bash
-uvicorn solar_race_planner.serve.app:app --reload   # API on http://localhost:8000 (docs at /docs)
+uvicorn solar_race_planner.serve.app:app --reload --env-file .env   # API on http://localhost:8000 (docs at /docs)
 cd frontend && npm run dev                          # web app on http://localhost:5173
 ```
 
 In dev, the web app's `/api/*` is proxied to the API on port 8000. Set `API_URL` to use another
 address.
+
+The plan explainer (`POST /assistant`, try it at http://localhost:8000/docs) answers with Google Gemini when
+`GEMINI_API_KEY` is set in `.env` (a free key from aistudio.google.com; see `.env.example`; `docker compose`
+reads it too), and with canned answers to the demo
+questions when it isn't. It runs on sample data until the plan API exists.
 
 **Everything at once** (API, web app, PostGIS):
 
@@ -401,9 +407,9 @@ A tag such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rer
 
 ## Known gaps
 
-- **No command loads forecasts into the database yet.** Forecasts are written to Parquet files,
-  but nothing copies them into `weather_forecasts`; a forecast refresh service is in progress.
-  Until then, plans use clear skies, and their `provenance` says so.
+- **Plans need a forecast in the database.** `ingest.forecast_refresh` loads it into
+  `weather_forecasts` (docker compose runs it in a loop). Until it has run, plans use clear skies,
+  and their `provenance` says so.
 - **The route is loaded with a Python one-liner.** There is no CLI for
   `import_route_from_parquet` yet (see [Load the database](#load-the-database)).
 - **The API still runs the cruise-speed planner.** The DP optimiser (`model/optimiser.py`) and

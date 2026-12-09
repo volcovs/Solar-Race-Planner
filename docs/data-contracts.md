@@ -409,7 +409,7 @@ speed keeps the SoC above the floor.
 |---|---|---|---|
 | `segment_id`, `km_start`, `km_end` | as in `segments.parquet` | | |
 | `speed_kmh` | float64 | km/h | Target speed: the stage's speed capped by the segment's limit and the car's top speed |
-| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end (after a night there, the next day) |
+| `arrival_utc` | timestamp (UTC) | | When the car reaches the segment's end, before any stop there; a segment driven after a night arrives the next day |
 | `soc` | float64 | 0–1 | State of charge at the segment's end |
 
 `Plan.stops`: every control stop and night, in order: `kind` (`control_stop` or `night`), `km`,
@@ -423,6 +423,39 @@ Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the low
   a bin with an earlier one (smaller bins keep more, slower); sun and weather are read at the stage's
   middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
   car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
+
+## Plan check and forecast loop (v1)
+
+Not a file: what `plan_until_consistent(car, segments, weather, rules, start_utc, start_soc)` returns
+(`solar_race_planner.model.forecast_loop`, MOD-07), a `LoopResult`: the last `plan` (a speed plan,
+above), its `check`, the `log` and `settled`. It plans, re-interpolates the forecast at every
+segment's own planned time (WX-06) and drives the plan's speeds and stops again segment by segment
+(`check_plan`); when that takes the SoC below the floor, it plans again keeping the difference as a
+margin above the floor, at most 4 times. `settled` is false when no plan passed (after 4, or when a
+plan with the margin is impossible); its check then says where the SoC goes below the floor. Raises
+`ValueError` only when not even the first plan is possible.
+
+`check`: one row per segment, in driving order.
+
+| Column | Type | Unit | Meaning |
+|---|---|---|---|
+| `segment_id`, `km_end` | as in the plan | | |
+| `arrival_utc` | timestamp (UTC) | | The plan's ETA at the segment's end |
+| `ghi_w_m2` | float64 | W/m² | Forecast GHI on the segment at the middle of the time on it: what `GET /forecast` shows |
+| `headwind_ms` | float64 | m/s | Wind along the route at car height then: + against the car |
+| `soc` | float64 | 0–1 | SoC at the segment's end in the check; can go below the floor, or below 0 (the energy missing) |
+
+`log`: one row per iteration, for the back-test to show the convergence: `iteration`,
+`planning_floor` (the floor the plan was made with: the car's plus the margin), `finish_utc`,
+`eta_change_min` (the most any segment's ETA moved since the previous plan, nights left out; NaN for
+the first), `planned_min_soc` and `checked_min_soc` (the lowest SoC after a segment, in the plan and
+in the check).
+
+- **Why it checks instead of only re-planning:** the optimiser already reads the forecast at the
+  arrival time of every way it tries, so planning again with the forecast at the new ETAs gives the
+  same plan (ETAs change by 0 min). What it approximates is reading the weather at one segment and one
+  time per stage; the check reads every segment at its own time, and the stops every 10 minutes.
+- **No oscillation:** the margin only grows, so the loop cannot swing between two plans.
 
 ## `data/evaluation/baselines.parquet` (v1)
 
@@ -547,6 +580,29 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 | `split` | string | | `explore`, or `locked` only when run with `--open-locked` |
 | `nowcast_w` | float64 | W | The blend with the chosen τ |
 
+## `data/forecasts/live/` and `GET /forecast/status` (v1)
+
+The forecast being served, refreshed after every model run by
+`python -m solar_race_planner.ingest.forecast_refresh` (WX-07; `--loop` to keep going):
+
+- `forecast_<issue_time>.parquet`: each refresh's forecast, as in `forecast_<issue_time>.parquet` above
+  (one model, default `ecmwf_ifs`, with its ensemble's quantile columns), written only once validated.
+- `latest.json`: the last good forecast, moved in one rename only after the file is written and the
+  database updated: `file`, `issued_at` (ISO 8601 UTC, the model run), `rows` (database rows),
+  `written_at`.
+- the database table `weather_forecasts` gets the same forecast, one row per point and hour at the
+  point's route km, all in one transaction; `issued_at` is the model run (the fetch time if unknown).
+  The newest 8 issues are kept. Rows missing GHI, wind or temperature are left out; a missing band is 0.
+
+A failed or invalid fetch, or a database error, changes none of these: the last good forecast stays
+served. A refresh that finds the same model run again stores nothing, except that it puts the last
+good forecast back into a database that lost it (a new or reset one). Storing an issue replaces any
+rows of the same issue, so it is never duplicated.
+
+`GET /forecast/status` (no plan needed): `{"issue_time_utc": "2025-08-24T00:00:00Z", "age_hours": 5.2}`,
+the newest stored issue and its age now; both `null` before the first forecast. The web app's banner
+(FE-09) can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
+
 ## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
 
 What the forecast said at the time, for every hour of the reference race window
@@ -593,6 +649,23 @@ lets the user cancel a run (it aborts the request). Mocked like the others until
 | `strategy` | `planned` \| `constant` | The optimiser's speeds, or the planned average speed held all race |
 
 The body also carries `car`, as for `/replan`.
+
+## API: `POST /assistant` (draft)
+
+The plan explainer (AI-05): a question in plain language, answered with numbers from the plan's tools
+only. Body `{"question": "..."}` (1–500 characters). With `GEMINI_API_KEY` set, Google Gemini answers by
+calling the tools; without it, or when the Gemini API fails, fixed templates answer the demo questions
+(why the plan drives as it does at a km, clouds earlier or later, a plan summary) and decline the rest.
+Until BE-04 and BE-05 exist, the tools read a labelled sample plan.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `answer` | string | The reply, two to five sentences |
+| `mode` | `live` \| `offline` | Gemini, or the canned templates |
+| `grounded` | boolean | Every number in `answer` is in a tool result or the question; an answer that fails twice is withheld |
+| `sample` | boolean | Built on sample data, not a real plan |
+| `tool_calls` | `{tool, input, result}[]` | Every tool call made, to trace an answer; also logged by the API |
+| `note` | string, null | Why it is offline (no key, the API failed, or a cap on paid calls was reached), or why an answer was withheld |
 
 ## The car profile in requests (draft)
 
