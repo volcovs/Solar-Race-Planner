@@ -333,6 +333,16 @@ def test_a_control_stop_the_window_closes_during_ends_the_day_too():
     ]
 
 
+def test_a_replan_numbers_its_days_from_the_race_start():
+    # Re-planned from the road two days after the race set off: its first day is race day 3, not 1
+    plan = tiny_plan(night_km=2.0)
+    race_start = plan.start_utc - timedelta(days=2)
+    assert race_days(plan, 0.0, race_start=race_start) == [
+        {"day": 3, "start_km": 0.0, "end_km": 2.0},
+        {"day": 4, "start_km": 2.0, "end_km": 2.5},
+    ]
+
+
 def test_the_cruise_speed_is_the_average_moving_speed():
     # 2.5 km in 1 + 1 + 1 min of driving: 50 km/h (the night is not moving time)
     assert moving_kmh(tiny_plan(night_km=2.0)) == pytest.approx(50.0)

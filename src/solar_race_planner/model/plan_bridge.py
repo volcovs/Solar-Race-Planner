@@ -318,8 +318,11 @@ def plan_series(
     }
 
 
-def race_days(plan: Plan, start_km: float, clock: str = RACE_CLOCK) -> list[dict]:
-    # Race days: each night on the way ends one. Numbered by local date from the day the car sets off;
+def race_days(
+    plan: Plan, start_km: float, clock: str = RACE_CLOCK, race_start: datetime | None = None
+) -> list[dict]:
+    # Race days: each night on the way ends one. Numbered by local date from the day the race set off
+    # (`race_start`, for a re-plan from the road; else the day this plan sets off);
     # a night where it starts (before the window opens) comes before it moves. A control stop the
     # window closes during is one stop until the morning, so any stop that ends on a later local date
     # than it starts is a night.
@@ -327,6 +330,9 @@ def race_days(plan: Plan, start_km: float, clock: str = RACE_CLOCK) -> list[dict
     seg = plan.segments
     first_h = float(seg.km_end.iloc[0] - seg.km_start.iloc[0]) / float(seg.speed_kmh.iloc[0])
     set_off = (pd.Timestamp(seg.arrival_utc.iloc[0]) - pd.Timedelta(hours=first_h)).tz_convert(zone).date()
+    first_day = set_off
+    if race_start is not None:
+        set_off = min(set_off, pd.Timestamp(race_start).tz_convert(zone).date())
     end_km = float(seg.km_end.iloc[-1])
     stops = plan.stops
     start_day = pd.DatetimeIndex(stops.start_utc).tz_convert(zone).normalize()
@@ -335,7 +341,7 @@ def race_days(plan: Plan, start_km: float, clock: str = RACE_CLOCK) -> list[dict
     ahead = ((stops.km > start_km + 1e-9) & (stops.km < end_km - 1e-9)).to_numpy()
     nights = stops[overnight & ahead]
 
-    days, day, day_start = [], 1, float(start_km)
+    days, day, day_start = [], (first_day - set_off).days + 1, float(start_km)
     for night in nights.itertuples():
         days.append({"day": day, "start_km": round(day_start, 3), "end_km": round(float(night.km), 3)})
         day = (pd.Timestamp(night.end_utc).tz_convert(zone).date() - set_off).days + 1

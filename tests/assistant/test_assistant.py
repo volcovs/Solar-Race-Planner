@@ -388,3 +388,9 @@ def test_endpoint_answers_offline_beyond_the_cap(monkeypatch, empty_db):
 
     assert first["mode"] == "live" and len(live_calls) == 1
     assert second["mode"] == "offline" and "a minute" in second["note"]
+
+
+def test_the_wind_is_worded_as_a_head_or_tailwind():
+    assert assistant._wind(0.7) == "a 0.7 m/s headwind"
+    assert assistant._wind(-1.7) == "a 1.7 m/s tailwind"
+    assert assistant._wind(0) == "calm"

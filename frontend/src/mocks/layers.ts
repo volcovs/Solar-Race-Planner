@@ -37,7 +37,7 @@ export async function mockLayer(name: LayerName, signal?: AbortSignal): Promise<
   const colours = Object.fromEntries(
     CLASSES.map(([value, , colour, z0]) => [value, rgba(name === "z0" ? z0Colour(z0) : colour)]),
   );
-  const query = new URLSearchParams({ collection: "esa-worldcover", assets: "map", nodata: "0", colormap: JSON.stringify(colours) });
+  const query = new URLSearchParams({ collection: "esa-worldcover", assets: "map", nodata: "0", format: "png", colormap: JSON.stringify(colours) });
   return {
     name,
     tiles: [`${API}/${await searchId(signal)}/tiles/WebMercatorQuad/{z}/{x}/{y}?${query}`],
