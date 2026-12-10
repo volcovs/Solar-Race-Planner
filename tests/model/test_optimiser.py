@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.optimiser import make_stages, optimise
+from solar_race_planner.model.optimiser import make_stages, optimise, optimiser
 from solar_race_planner.model.race_rules import RaceRules
 
 pytest.importorskip("pvlib")  # the energy model takes the sun and cell temperature from pvlib (MOD-02)
@@ -159,6 +159,22 @@ def test_a_tight_battery_sets_the_speed_and_the_soc_never_goes_below_the_floor()
     assert plan.segments.soc.min() >= 0.1
     assert plan.min_soc >= 0.1
     assert plan.final_soc == pytest.approx(0.1 + 1.0 / car.battery.capacity_wh)
+
+
+def test_the_route_laid_out_once_plans_for_any_floor():
+    # The battery of the test above. At its own floor (10 %) the plan is 90 everywhere; at a floor of
+    # 0 the same layout gives what optimise() gives a car whose floor is 0 (10 % more to spend: faster).
+    # A floor above the start SoC is refused, as optimise() refuses it.
+    car = make_car(capacity_wh=(20 * wh_per_km(90) + 1.0) / 0.9)
+    plan_above = optimiser(car, road(20.0), SameWeather(), race_rules(20.0), at("08:00"))
+    assert (plan_above(0.1).segments.speed_kmh == 90).all()
+    no_floor = car.model_copy(update={"battery": car.battery.model_copy(update={"min_soc": 0.0})})
+    expected = optimise(no_floor, road(20.0), SameWeather(), race_rules(20.0), at("08:00"))
+    assert plan_above(0.0).finish_utc == expected.finish_utc
+    assert plan_above(0.0).segments.speed_kmh.tolist() == expected.segments.speed_kmh.tolist()
+    assert plan_above(0.0).finish_utc < plan_above(0.1).finish_utc
+    with pytest.raises(ValueError, match="outside"):
+        plan_above(1.01)
 
 
 def test_a_control_stop_adds_thirty_minutes_while_the_array_charges():

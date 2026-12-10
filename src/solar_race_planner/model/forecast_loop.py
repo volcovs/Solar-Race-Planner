@@ -26,15 +26,26 @@ import pandas as pd
 
 from solar_race_planner.model.car import CarConfig
 from solar_race_planner.model.model import energy_wh, poa_irradiance_w_m2
-from solar_race_planner.model.optimiser import GRID_STEP_S, Plan, optimise
+from solar_race_planner.model.optimiser import GRID_STEP_S, Plan, optimiser
 from solar_race_planner.model.race_rules import RaceRules
 from solar_race_planner.model.wind import DEFAULT_Z0_M, car_wind
 
 MAX_ITERATIONS = 4  # the ticket's limit
 
 # The check, one row per segment: the forecast at the segment's own time (what the car meets) and
-# the SoC at its end. ghi_w_m2 and headwind_ms are what GET /forecast shows along the route (BE-04).
-CHECK_COLUMNS = ["segment_id", "km_end", "arrival_utc", "ghi_w_m2", "headwind_ms", "soc"]
+# the SoC at its end. ghi_w_m2 and headwind_ms are what GET /forecast shows along the route (BE-04);
+# array_w and motor_w, the mean power from the array and into the drivetrain there, are the plan's
+# power curves (GET /plan, MOD-10).
+CHECK_COLUMNS = [
+    "segment_id",
+    "km_end",
+    "arrival_utc",
+    "ghi_w_m2",
+    "headwind_ms",
+    "soc",
+    "array_w",
+    "motor_w",
+]
 # The log, one row per iteration. eta_change_min: the most any segment's ETA moved since the
 # previous plan, nights left out (NaN for the first). planned/checked_min_soc: lowest SoC after a segment.
 LOG_COLUMNS = [
@@ -64,7 +75,7 @@ def plan_until_consistent(
     start_soc: float = 1.0,
     *,
     max_iterations: int = MAX_ITERATIONS,
-    **options,  # passed to optimise(): stops_done, stage_km, speeds_kmh, soc_step
+    **options,  # passed to optimiser(): stops_done, stage_km, speeds_kmh, soc_step
 ) -> LoopResult:
     # Plan, check the plan against the forecast at its own ETAs, and plan again with a margin until
     # the check holds. Raises ValueError when not even the first plan is possible (as optimise()).
@@ -74,19 +85,11 @@ def plan_until_consistent(
         raise ValueError(f"max_iterations must be >= 1, got {max_iterations}")
     floor = car.battery.min_soc
     planning_floor = floor
+    plan_above = optimiser(car, segments, weather, rules, start_utc, start_soc, **options)  # laid out once
     rows, last = [], None
     for iteration in range(1, max_iterations + 1):
-        battery = car.battery.model_copy(update={"min_soc": planning_floor})
         try:
-            plan = optimise(
-                car.model_copy(update={"battery": battery}),
-                segments,
-                weather,
-                rules,
-                start_utc,
-                start_soc,
-                **options,
-            )
+            plan = plan_above(planning_floor)
         except ValueError:
             if last is None:
                 raise
@@ -115,7 +118,7 @@ def check_plan(
     time_s = (seg.km_end - seg.km_start).to_numpy(dtype=float) * 1000 / speed_ms
     on_segment = pd.DatetimeIndex(seg.arrival_utc) - pd.to_timedelta(time_s / 2, unit="s")  # mid-way
     met = _weather_met(weather, route, on_segment)
-    drive_wh = energy_wh(
+    drive = energy_wh(
         car,
         time_s,
         speed_ms,
@@ -125,7 +128,8 @@ def check_plan(
         crosswind_ms=met["crosswind"],
         grade=_column(route, "grade", 0.0),
         altitude_m=_column(route, "altitude_m", 0.0),
-    ).battery_wh
+    )
+    drive_wh = drive.battery_wh
 
     # Each stop charges where it is: after `p` segments, at the last segment driven (the first one for
     # a stop before the car moves)
@@ -150,6 +154,8 @@ def check_plan(
             "ghi_w_m2": met["ghi"],
             "headwind_ms": met["headwind"],
             "soc": socs,
+            "array_w": drive.in_wh / (time_s / 3600),
+            "motor_w": drive.out_wh / (time_s / 3600),
         }
     )
 

@@ -9,6 +9,7 @@ import pytest
 
 from solar_race_planner.model.car import CarConfig
 from solar_race_planner.model.planner import (
+    PLAN_OPTIONS,
     TIMEZONE,
     PlanInputs,
     PlannerInputError,
@@ -103,6 +104,47 @@ def test_constant_strategy_holds_one_speed(data, car):
     assert len({round(v, 6) for v in result.speed_kmh}) == 1
 
 
+# ---------------------------------------------------------------- the MOD optimiser behind it (MOD-10)
+
+
+def test_the_plan_comes_from_the_dp_optimiser_and_its_forecast_loop(data, car):
+    response = plan(data, car).to_response()
+    assert response["provenance"]["model_name"] == "dp_forecast_loop_v1"
+
+
+def test_the_band_marks_where_the_pessimistic_day_breaks_the_floor(data, car):
+    # Planned on P50 the battery ends near its floor, so the P10 day (less sun on the same speeds,
+    # MOD-08) goes below it: first_unsafe_km is the first km point where soc_p10 is under min_soc.
+    # Planned on P10 itself, it never does.
+    on_p50 = plan(data, car).to_response()
+    floor = car.battery.min_soc
+    below = [km for km, s in zip(on_p50["km"], on_p50["soc_p10"], strict=True) if s < floor - 1e-9]
+
+    assert not on_p50["safe_under_p10"]
+    assert on_p50["first_unsafe_km"] == pytest.approx(below[0])
+    on_p10 = plan(data, car, weather="p10").to_response()
+    assert on_p10["safe_under_p10"] and on_p10["first_unsafe_km"] is None
+
+
+def test_when_no_speed_keeps_the_floor_it_shows_the_slowest_and_says_so(data, car):
+    # A car with almost no array cannot cross the continent on one battery: not feasible, the slowest
+    # speed the optimiser has (the SoC clipped at 0 where the energy runs out), and a note.
+    dim = car.model_copy(update={"array": car.array.model_copy(update={"area_m2": 0.01})})
+    result = plan(data, dim)
+
+    assert not result.feasible
+    assert set(result.speed_kmh) == {float(PLAN_OPTIONS["speeds_kmh"][0])}
+    assert min(result.soc["p50"]) == 0.0
+    assert "slowest" in result.provenance["notes"]
+
+
+def test_the_roads_roughness_comes_from_the_stored_segments(rules):
+    # z0 is averaged as a logarithm over the km (DAT-05): 0.01 m and 0.1 m give 0.0316 m
+    segments = [_segment(i / 10, roughness_z0=0.01 if i < 5 else 0.1) for i in range(20)]
+    route = route_from_segments(segments, rules)
+    assert route.points[0].z0_m == pytest.approx(10**-1.5)
+
+
 def test_bad_inputs_are_rejected(data, car):
     with pytest.raises(PlannerInputError):
         plan(data, car, start_km=5000.0)
@@ -122,6 +164,7 @@ def _segment(km, **kw):
         speed_limit_kmh=kw.get("speed_limit_kmh", 110.0),
         is_control_stop=kw.get("stop", False),
         control_stop_name="Halfway" if kw.get("stop") else None,
+        roughness_z0=kw.get("roughness_z0", 0.03),
     )
 
 

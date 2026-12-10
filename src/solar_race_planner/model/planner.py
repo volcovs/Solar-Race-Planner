@@ -1,14 +1,18 @@
 """Race planner: the speed plan that finishes soonest without taking the battery below its floor.
 
-The route is cut into ~1 km steps. Each step's energy comes from the physics in `model.py`; the race
-rules (driving window, control stops, static charging windows) come from the race config. The planner
-looks for the highest cruise speed whose plan keeps the battery at or above `min_soc` all race, easing
-off into headwinds. It returns one plain result for a full plan, a re-plan from live state and each
-what-if scenario alike, so the API only has to validate, run and serialise.
+The plan comes from the MOD modules (MOD-10): the speed optimiser (MOD-06, dynamic programming over
+stages and SoC) under the race rules (MOD-05), in its arrival-time loop (MOD-07, which checks the plan
+against the forecast at its own ETAs and re-plans with a margin), and the SoC band from the risk check
+(MOD-08: the same speeds and stops on the P10 and P90 days). `model/plan_bridge.py` turns the stored
+route, forecast and race config into their inputs, and the plan back into the series the API answers
+with. One plain result for a full plan, a re-plan from live state and each what-if scenario alike, so
+the API only has to validate, run and serialise.
 
 Data: route segments and forecasts from the database when it has them. Without them it plans on the
 race config's corridor (flat, the official control-stop km) under clear skies, and says so in
 `provenance`, so the result is never mistaken for one made on real data.
+
+`Weather`, `Route` and `RaceRules` here also serve GET /route and GET /forecast (serve/views.py).
 """
 
 import bisect
@@ -16,27 +20,40 @@ import hashlib
 import json
 import math
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
-from zoneinfo import ZoneInfo
 
 import yaml
 
 from solar_race_planner.model.car import CarConfig
-from solar_race_planner.model.model import energy_wh
+from solar_race_planner.model.forecast_loop import check_plan, plan_until_consistent
+from solar_race_planner.model.optimiser import optimise
+from solar_race_planner.model.plan_bridge import (
+    band_weathers,
+    moving_kmh,
+    plan_series,
+    race_days,
+    race_rules_for,
+    route_segments,
+)
+from solar_race_planner.model.risk import check_risk
+from solar_race_planner.model.wind import DEFAULT_Z0_M
 
 RACE_CONFIG = Path("configs/race.bwsc.yaml")
-MODEL_NAME = "cruise_bisection_v1"
+MODEL_NAME = "dp_forecast_loop_v1"
 
 STEP_KM = 1.0
 TIMEZONE = "Australia/Darwin"  # the race clock (no daylight saving)
 MIN_CRUISE_KMH = 30.0
-CRUISE_ITERATIONS = 12  # bisection steps: (max - min) / 2**12 is well under 0.1 km/h
-HEADWIND_EASE_PER_MS = 0.03  # 3% slower per m/s of headwind (and faster with a tailwind)
-PARKED_SAMPLE_S = 600.0  # irradiance sampled every 10 minutes while parked
+# The optimiser's settings (MOD-06) for the API, which answers /replan and /scenarios while the user
+# waits: 25 km stages (the ticket's 10-25) and 1 % SoC bins take ~2 s for the whole race, against
+# ~3 s for 15 km and 0.5 %, and finish under a minute later in five days (0.01 %). Speeds from 40 km/h
+# leave room for a re-plan on a low battery.
+PLAN_OPTIONS = {"speeds_kmh": tuple(range(40, 111, 5)), "stage_km": 25.0, "soc_step": 0.01}
+NO_FLOOR = -1000.0  # a battery floor no plan reaches: to drive a speed whatever it does to the battery
 FORECAST_MAX_GAP_S = 3 * 3600.0  # further than this from any forecast time: clear sky instead
 FORECAST_MAX_KM = 50.0  # further than this from any forecast point: clear sky instead
 
@@ -88,8 +105,9 @@ class PlanResult:
     soc: dict[Band, list[float]]
     solar_power_w: list[float]
     motor_power_w: list[float]
-    cruise_kmh: float
+    cruise_kmh: float  # the average moving speed
     feasible: bool  # the planned band stays at or above min_soc
+    first_unsafe_km: float | None = None  # where the P10 day first goes below min_soc (MOD-08)
     provenance: dict = field(default_factory=dict)
 
     @property
@@ -124,6 +142,7 @@ class PlanResult:
             "finish_eta": _iso(self.finish_eta),
             "total_time_hours": round(self.total_time_hours, 3),
             "safe_under_p10": self.safe_under_p10,
+            "first_unsafe_km": None if self.first_unsafe_km is None else round(self.first_unsafe_km, 3),
             "feasible": self.feasible,
             "cruise_kmh": round(self.cruise_kmh, 2),
             "inputs": {
@@ -211,12 +230,14 @@ class RaceRules:
     control_stops: tuple[tuple[str, float, float | None, float | None], ...]  # name, km, lat, lon
     start_latlon: tuple[float, float]
     finish_latlon: tuple[float, float]
+    config: dict = field(default_factory=dict, compare=False, repr=False)  # the parsed race config
 
     @classmethod
     def from_yaml(cls, path: Path = RACE_CONFIG) -> "RaceRules":
         race = yaml.safe_load(path.read_text(encoding="utf-8"))
         route = race["route"]
         return cls(
+            config=race,
             drive_from_h=_hours(race["driving_window"][0]),
             drive_until_h=_hours(race["driving_window"][1]),
             control_stop_s=float(race["control_stop_minutes"]) * 60.0,
@@ -242,6 +263,7 @@ class RoutePoint:
     grade: float  # rise / run
     heading_deg: float  # direction of travel, degrees clockwise from north
     speed_limit_kmh: float
+    z0_m: float = DEFAULT_Z0_M  # roadside roughness length (DAT-05), for the wind at car height
 
 
 @dataclass(frozen=True)
@@ -275,6 +297,7 @@ def route_from_segments(segments: Sequence, rules: RaceRules) -> Route:
                 grade=sum(s.slope_pct for s in group) / len(group) / 100.0,
                 heading_deg=math.degrees(math.atan2(east, north)) % 360.0,
                 speed_limit_kmh=min(s.speed_limit_kmh for s in group),
+                z0_m=_log_mean(getattr(s, "roughness_z0", None) or DEFAULT_Z0_M for s in group),
             )
         )
     stops = [(s.control_stop_name or "Control stop", s.km) for s in segments if s.is_control_stop]
@@ -348,6 +371,7 @@ class Weather:
         self._km = sorted(by_km)
         self._series = {km: sorted(rows, key=lambda r: r[0]) for km, rows in by_km.items()}
         self._times = {km: [t for t, _ in rows] for km, rows in self._series.items()}
+        self.rows = list(latest.values())  # the latest issue's row per km and time, for the planner
         self.issued_at = max((_as_utc(f.issued_at) for f in latest.values()), default=None)
         self.source = "database weather_forecasts" if self._km else "clear sky (no forecast)"
         self.clear_sky_samples = 0
@@ -426,13 +450,11 @@ class PlanningData:
     weather: Weather
     rules: RaceRules
 
-    def provenance(self) -> dict:
+    def provenance(self, plan_notes: Sequence[str] = ()) -> dict:
         notes = []
         if self.route.source.startswith("race config"):
             notes.append("No route in the database: planned on the race config's flat corridor.")
-        if self.weather.samples and self.weather.clear_sky_samples:
-            share = self.weather.clear_sky_samples / self.weather.samples
-            notes.append(f"{share:.0%} of weather samples had no forecast close enough and used clear sky.")
+        notes += plan_notes
         return {
             "model_name": MODEL_NAME,
             "dataset_id": self.route.source,
@@ -461,253 +483,89 @@ def load_planning_data(session, start_time: datetime, rules: RaceRules | None = 
 def plan_race(data: PlanningData, inputs: PlanInputs) -> PlanResult:
     """The fastest plan from `inputs` that keeps the planned band's battery at or above min_soc.
 
-    `planned`: the highest cruise speed (by bisection) that stays above the floor, eased into
-    headwinds. `constant`: that plan's average moving speed, held everywhere the limits allow,
-    whatever it does to the battery (so `feasible` may be false).
+    `planned`: the DP optimiser (MOD-06) in its arrival-time loop (MOD-07) on the requested band; when
+    no speed keeps the floor, the slowest speed, not feasible. `constant`: that plan's average moving
+    speed, held everywhere the limits allow, whatever it does to the battery (so `feasible` may be
+    false). Either way the SoC band and `first_unsafe_km` are MOD-08's: the same speeds and stops on
+    the P10 and P90 days.
     """
     validate_inputs(inputs, data.route.end_km)
     car = inputs.car.model_copy(update={"cda_m2": inputs.car.cda_m2 * inputs.cda_factor})
-    sim = _Simulator(data, inputs, car)
+    rules = race_rules_for(data.rules.config, data.route)
+    segments = route_segments(data.route, rules, inputs.start_km)
+    weathers, assumed_band = band_weathers(data.weather.rows, data.route, segments, inputs.weather_shift_h)
+    planned_on = weathers[inputs.weather]
+    start = _as_utc(inputs.start_time)
+    stops_done = sum(1 for stop in rules.stops if stop.km <= inputs.start_km + 1e-9)  # behind the car
 
-    slow, fast = MIN_CRUISE_KMH, car.max_speed_kmh
-    best = sim.run(_planned_speed(slow))
-    feasible = best.feasible
-    if feasible:
-        top = sim.run(_planned_speed(fast))
-        if top.feasible:
-            best, slow = top, fast
-        else:
-            for _ in range(CRUISE_ITERATIONS):
-                mid = (slow + fast) / 2
-                trial = sim.run(_planned_speed(mid))
-                if trial.feasible:
-                    best, slow = trial, mid
-                else:
-                    fast = mid
-    cruise = slow
-    result = best
+    def drive(at_kmh: float):  # one speed, through the rules, whatever it does to the battery
+        free = car.model_copy(update={"battery": car.battery.model_copy(update={"min_soc": NO_FLOOR})})
+        options = {**PLAN_OPTIONS, "speeds_kmh": [at_kmh]}
+        return optimise(
+            free, segments, planned_on, rules, start, inputs.start_soc, stops_done=stops_done, **options
+        )
 
+    notes = []
+    try:
+        loop = plan_until_consistent(
+            car, segments, planned_on, rules, start, inputs.start_soc, stops_done=stops_done, **PLAN_OPTIONS
+        )
+        plan = loop.plan
+    except ValueError:
+        slowest = PLAN_OPTIONS["speeds_kmh"][0]
+        plan = drive(slowest)
+        notes.append(f"No speed keeps the battery above its floor: this is the slowest, {slowest} km/h.")
+    cruise = moving_kmh(plan)
     if inputs.strategy == "constant":
-        constant = result.average_moving_kmh()
-        result = sim.run(lambda point, sample, soc: constant)
-        cruise = constant
-        feasible = result.feasible
+        plan = drive(cruise)
 
-    return result.to_plan(cruise, feasible, data.provenance())
+    risk = check_risk(car, segments, weathers["p50"], rules, plan, inputs.start_soc,
+                      weather_p10=weathers["p10"], weather_p90=weathers["p90"])  # fmt: skip
+    check = check_plan(car, segments, planned_on, rules, plan, inputs.start_soc)  # the planned band
+    socs = {"p10": risk.band.soc_p10, "p50": risk.band.soc, "p90": risk.band.soc_p90}
+    series = plan_series(plan, start, inputs.start_soc, socs, check.array_w, check.motor_w)
 
+    if assumed_band:
+        notes.append("The forecast has no ensemble band: P10 and P90 assumed as 80 % and 110 % of its sun.")
+    share = planned_on.clear_sky_share(plan.segments.segment_id, plan.segments.arrival_utc)
+    if data.weather.rows and share > 0:
+        notes.append(f"{share:.0%} of the route was beyond the forecast and used clear sky.")
 
-SpeedPolicy = Callable[[RoutePoint, WeatherSample, float], float]
-
-
-def _planned_speed(cruise_kmh: float) -> SpeedPolicy:
-    def speed(point: RoutePoint, sample: WeatherSample, soc: float) -> float:
-        return cruise_kmh * (1.0 - HEADWIND_EASE_PER_MS * sample.headwind_ms)
-
-    return speed
-
-
-@dataclass
-class _Run:
-    inputs: PlanInputs
-    stops: list[Stop]
-    km: list[float]
-    time_utc: list[float]
-    speed_kmh: list[float]
-    soc: dict[Band, list[float]]
-    solar_power_w: list[float]
-    motor_power_w: list[float]
-    days: list[dict]
-    moving_s: float
-    feasible: bool
-
-    def average_moving_kmh(self) -> float:
-        return (self.km[-1] - self.km[0]) / (self.moving_s / 3600.0) if self.moving_s else 0.0
-
-    def to_plan(self, cruise_kmh: float, feasible: bool, provenance: dict) -> PlanResult:
-        return PlanResult(
-            inputs=self.inputs,
-            stops=self.stops,
-            days=self.days,
-            km=self.km,
-            time_utc=[datetime.fromtimestamp(t, UTC) for t in self.time_utc],
-            speed_kmh=self.speed_kmh,
-            soc={b: [min(max(s, 0.0), 1.0) for s in self.soc[b]] for b in BANDS},
-            solar_power_w=self.solar_power_w,
-            motor_power_w=self.motor_power_w,
-            cruise_kmh=cruise_kmh,
-            feasible=feasible,
-            provenance=provenance,
-        )
-
-
-class _Simulator:
-    """Drives the route from the live state under one speed policy, tracking SoC in all three bands."""
-
-    def __init__(self, data: PlanningData, inputs: PlanInputs, car: CarConfig):
-        self.data, self.inputs, self.car = data, inputs, car
-        self.rules = data.rules
-        self.zone = ZoneInfo(TIMEZONE)
-        route = data.route
-        start_km, end_km = inputs.start_km, route.end_km
-
-        # Step boundaries: the live km, then every grid km after it, then the finish.
-        kms = [start_km] + [p.km for p in route.points if start_km < p.km < end_km] + [end_km]
-        point_km = [p.km for p in route.points]
-        self.steps: list[tuple[float, float, RoutePoint]] = []
-        for a, b in zip(kms, kms[1:], strict=False):
-            i = max(bisect.bisect_right(point_km, a) - 1, 0)
-            self.steps.append((a, b, route.points[i]))
-
-        ahead = sorted((km, name) for name, km in route.stops if start_km < km < end_km)
-        self.stop_km = [km for km, _ in ahead]
-        start_name = self.rules.start_name if start_km <= 0.05 else "Re-plan point"
-        self.stops = [
-            Stop("start", start_name, start_km),
-            *(Stop("control_stop", name, km) for km, name in ahead),
-            Stop("finish", self.rules.finish_name, end_km),
-        ]
-
-    # Local race clock helpers -------------------------------------------------------------------
-
-    def _local_hour(self, t: float) -> float:
-        local = datetime.fromtimestamp(t, self.zone)
-        return local.hour + local.minute / 60 + local.second / 3600
-
-    def _at_local_hour(self, t: float, hour: float, days_ahead: int = 0) -> float:
-        local = datetime.fromtimestamp(t, self.zone)
-        midnight = local.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=days_ahead)
-        return (midnight + timedelta(hours=hour)).timestamp()
-
-    def _driving_time(self, t: float) -> float:
-        """`t`, or the next start of driving hours if it's outside them."""
-        hour = self._local_hour(t)
-        if self.rules.drive_from_h <= hour < self.rules.drive_until_h:
-            return t
-        days = 0 if hour < self.rules.drive_from_h else 1
-        return self._at_local_hour(t, self.rules.drive_from_h, days)
-
-    def _local_day(self, t: float) -> int:
-        return datetime.fromtimestamp(t, self.zone).toordinal()
-
-    # The drive -------------------------------------------------------------------------------------
-
-    def run(self, policy: SpeedPolicy) -> _Run:
-        inputs, car, weather, rules = self.inputs, self.car, self.data.weather, self.rules
-        cap_wh = car.battery.capacity_wh
-        floor = car.battery.min_soc
-        shift = inputs.weather_shift_h
-
-        soc = {b: inputs.start_soc for b in BANDS}
-        feasible = True
-
-        def step_energy(duration_s: float, v_ms: float, sample: WeatherSample, grade: float = 0.0):
-            """model.energy_wh for every band at once: battery change (Wh, after the charge and
-            discharge efficiencies) per band, array power (W) per band and drivetrain power (W)."""
-            e = energy_wh(
-                car,
-                duration_s,
-                v_ms,
-                [sample.ghi[b] for b in BANDS],
-                sample.temp_c,
-                headwind_ms=sample.headwind_ms,
-                grade=grade,
-            )
-            hours = duration_s / 3600.0
-            battery_wh = {b: float(e.battery_wh[i]) for i, b in enumerate(BANDS)}
-            array_w = {b: float(e.in_wh[i]) / hours for i, b in enumerate(BANDS)}
-            return battery_wh, array_w, float(e.out_wh) / hours
-
-        def charge(battery_wh: dict[Band, float]) -> None:
-            nonlocal feasible
-            for b in BANDS:
-                soc[b] = min(soc[b] + battery_wh[b] / cap_wh, 1.0)
-            if soc[inputs.weather] < floor - 1e-9:
-                feasible = False
-
-        def park(point: RoutePoint, t0: float, t1: float, windows_only: bool) -> None:
-            """Charge from the array while parked between t0 and t1 (only in charging windows overnight)."""
-            t = t0
-            while t < t1:
-                dt = min(PARKED_SAMPLE_S, t1 - t)
-                mid = t + dt / 2
-                if not windows_only or self._in_charging_window(mid):
-                    sample = weather.at(point, mid, shift)
-                    charge(step_energy(dt, 0.0, sample)[0])
-                t += dt
-
-        t = inputs.start_time.timestamp()
-        depart = self._driving_time(t)
-        first_point = self.steps[0][2]
-        park(first_point, t, depart, windows_only=True)
-
-        out_km, out_t, out_v = [], [], []
-        out_soc: dict[Band, list[float]] = {b: [] for b in BANDS}
-        out_solar, out_motor = [], []
-        days: list[dict] = []
-        day_no, day_start_km = 1, inputs.start_km
-        first_day = self._local_day(depart)
-        moving_s = 0.0
-        stop_i = 0
-
-        def record(km: float, when: float, v: float, solar_w: float, motor_w: float) -> None:
-            out_km.append(km)
-            out_t.append(when)
-            out_v.append(v)
-            for b in BANDS:
-                out_soc[b].append(soc[b])
-            out_solar.append(solar_w)
-            out_motor.append(motor_w)
-
-        t = depart
-        for a, b_km, point in self.steps:
-            length_m = (b_km - a) * 1000.0
-            sample = weather.at(point, t, shift)
-            v_kmh = policy(point, sample, soc[inputs.weather])
-            v_kmh = min(max(v_kmh, MIN_CRUISE_KMH / 2), car.max_speed_kmh, point.speed_limit_kmh)
-            v_ms = v_kmh / 3.6
-            dt = length_m / v_ms
-            sample = weather.at(point, t + dt / 2, shift)
-            battery_wh, array_w, motor_w = step_energy(dt, v_ms, sample, point.grade)
-            record(a, t, v_kmh, array_w[inputs.weather], motor_w)
-            charge(battery_wh)
-            t += dt
-            moving_s += dt
-
-            if stop_i < len(self.stop_km) and b_km >= self.stop_km[stop_i] - 1e-9:
-                park(point, t, t + rules.control_stop_s, windows_only=False)
-                t += rules.control_stop_s
-                stop_i += 1
-            if b_km < self.data.route.end_km and self._local_hour(t) >= rules.drive_until_h:
-                morning = self._driving_time(t)
-                park(point, t, morning, windows_only=True)
-                days.append({"day": day_no, "start_km": round(day_start_km, 3), "end_km": round(b_km, 3)})
-                day_no = self._local_day(morning) - first_day + 1
-                day_start_km = b_km
-                t = morning
-
-        record(self.steps[-1][1], t, out_v[-1], 0.0, 0.0)  # the finish: speed carried from the last step
-        days.append({"day": day_no, "start_km": round(day_start_km, 3), "end_km": round(out_km[-1], 3)})
-        return _Run(
-            inputs=inputs,
-            stops=self.stops,
-            km=out_km,
-            time_utc=out_t,
-            speed_kmh=out_v,
-            soc=out_soc,
-            solar_power_w=out_solar,
-            motor_power_w=out_motor,
-            days=days,
-            moving_s=moving_s,
-            feasible=feasible,
-        )
-
-    def _in_charging_window(self, t: float) -> bool:
-        hour = self._local_hour(t)
-        return any(a <= hour < b for a, b in self.rules.charging_windows_h)
+    start_name = data.rules.start_name if inputs.start_km <= 0.05 else "Re-plan point"
+    stops = [
+        Stop("start", start_name, inputs.start_km),
+        *(
+            Stop("control_stop", s.name, s.km)
+            for s in rules.stops
+            if inputs.start_km < s.km < data.route.end_km
+        ),
+        Stop("finish", data.rules.finish_name, data.route.end_km),
+    ]
+    return PlanResult(
+        inputs=inputs,
+        stops=stops,
+        days=race_days(plan, inputs.start_km),
+        km=series["km"],
+        time_utc=series["time_utc"],
+        speed_kmh=series["speed_kmh"],
+        soc={band: [min(max(s, 0.0), 1.0) for s in values] for band, values in series["soc"].items()},
+        solar_power_w=series["solar_power_w"],
+        motor_power_w=series["motor_power_w"],
+        cruise_kmh=cruise,
+        feasible=bool(check.soc.min() >= car.battery.min_soc - 1e-9),
+        first_unsafe_km=risk.first_unsafe_km,
+        provenance=data.provenance(notes),
+    )
 
 
 # --------------------------------------------------------------------------------------------------
 # Helpers
+
+
+def _log_mean(values) -> float:
+    """The mean of logarithms, back as a value: how roughness lengths average over a stretch."""
+    logs = [math.log(v) for v in values]
+    return math.exp(sum(logs) / len(logs))
 
 
 def _hours(hhmm: str) -> float:
