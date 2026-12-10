@@ -9,6 +9,7 @@ The work runs in-process (FastAPI background task, in a worker thread). To move 
 """
 
 import logging
+import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 PROCESS_STARTED_AT = datetime.now(UTC)
 JOB_FAILED_MESSAGE = "Optimisation failed. Please try again."
+RACE_START_ENV = "SRP_RACE_START"
 
 SessionFactory = Callable[[], Session]
 
@@ -71,6 +73,30 @@ def next_race_morning(now: datetime | None = None) -> datetime:
     if morning <= local:
         morning += timedelta(days=1)
     return morning.astimezone(UTC)
+
+
+def race_start(now: datetime | None = None) -> datetime:
+    """When the race starts: `SRP_RACE_START` (ISO 8601 with a zone) if set, else the next race morning."""
+    raw = os.environ.get(RACE_START_ENV, "").strip()
+    if not raw:
+        return next_race_morning(now)
+    start = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    if start.tzinfo is None:
+        raise ValueError(f"{RACE_START_ENV} needs a zone, e.g. 2026-12-14T08:00+09:30; got {raw!r}")
+    return start.astimezone(UTC)
+
+
+def plan_from_start(session_factory: SessionFactory, now: datetime | None = None) -> str:
+    """Plan the race from the start line at `race_start()` on the stored route and latest forecast.
+
+    Stored and run as a plan job, like POST /plan/run, so GET /plan and the job history show it.
+    Returns the job id.
+    """
+    request = PlanRunRequest(start_time=race_start(now))
+    with session_factory() as session:
+        job_id = access.create_job(session, kind="plan", request=request.model_dump(mode="json")).id
+    run_plan_job(job_id, session_factory)
+    return job_id
 
 
 def plan_rows(result: PlanResult) -> tuple[dict, list[dict]]:

@@ -282,6 +282,21 @@ def _why_at_km(c: dict[str, Any]) -> str:
     ]
     if diff >= 0:
         parts.append("So it does not slow down there.")
+    if "speed_change_from_low_battery_pct" not in c:  # the optimiser's plan: no per-cause factors
+        parts.append(
+            f"The battery is at {c['battery_soc_pct']} % there ({c['battery_soc_p10_pct']} % on a "
+            f"pessimistic day), against a floor of {c['battery_floor_pct']} %."
+        )
+        if "headwind_ms" in c:
+            parts.append(
+                f"The headwind is {c['headwind_ms']} m/s "
+                f"(route average {c['route_average_headwind_ms']} m/s)."
+            )
+        if "sunlight_w_m2" in c:
+            share = c["sunlight_share_of_clear_sky_pct"]
+            clear = f", {share} % of a clear sky" if share is not None else ""
+            parts.append(f"Sunlight there is {c['sunlight_w_m2']} W/m²{clear}.")
+        return " ".join(parts)
     battery = c["speed_change_from_low_battery_pct"]
     if battery < 0:
         parts.append(

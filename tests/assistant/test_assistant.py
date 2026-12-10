@@ -284,7 +284,27 @@ def test_when_both_models_are_busy_it_answers_offline():
 # --- the endpoint ---
 
 
-def test_assistant_endpoint_answers_offline_without_a_key(monkeypatch):
+@pytest.fixture
+def empty_db():
+    """An empty database behind the API (no plan yet), so /assistant needs no Postgres."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from solar_race_planner.storage.db import Base, get_db
+    from solar_race_planner.storage.models import Job, Plan
+
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine, tables=[Plan.__table__, Job.__table__])
+    session = sessionmaker(bind=engine)()
+    app.dependency_overrides[get_db] = lambda: session
+    yield session
+    app.dependency_overrides.clear()
+    session.close()
+
+
+def test_assistant_endpoint_answers_offline_without_a_key(monkeypatch, empty_db):
+    # No plan stored yet: the scenario tool says so, and the reply passes that on (no made-up numbers)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     client = TestClient(app)
 
@@ -292,8 +312,9 @@ def test_assistant_endpoint_answers_offline_without_a_key(monkeypatch):
 
     body = response.json()
     assert response.status_code == 200
-    assert body["mode"] == "offline" and body["grounded"] and body["sample"]
+    assert body["mode"] == "offline" and body["grounded"] and not body["sample"]
     assert body["tool_calls"][0]["tool"] == "run_scenario"
+    assert "no plan yet" in body["answer"]
     assert client.post("/assistant", json={"question": ""}).status_code == 422
 
 
@@ -351,7 +372,7 @@ def test_limiter_caps_each_client_per_minute_and_everyone_per_day():
     assert limiter.check("a") is None  # a new day
 
 
-def test_endpoint_answers_offline_beyond_the_cap(monkeypatch):
+def test_endpoint_answers_offline_beyond_the_cap(monkeypatch, empty_db):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used")
     monkeypatch.setattr(app_module, "limiter", RateLimiter(per_minute=1, per_day=10))
     live_calls = []
