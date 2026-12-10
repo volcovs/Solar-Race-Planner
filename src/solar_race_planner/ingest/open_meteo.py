@@ -65,6 +65,8 @@ WEATHER_VARIABLES: tuple[str, ...] = (
     "temperature_2m",
     "cloud_cover",
 )
+# Irradiance can come back slightly negative (-1 W/m², ensemble members to ~-20): no light, so 0
+IRRADIANCE_VARIABLES = frozenset({"shortwave_radiation", "direct_normal_irradiance", "diffuse_radiation"})
 
 OUTPUT_COLUMNS: tuple[str, ...] = (
     "point_id",
@@ -389,6 +391,7 @@ class OpenMeteoClient:
 
                 wind_ids = sorted(set(members["wind_speed_10m"]) | set(members["wind_direction_10m"]))
                 ghi = members_matrix(members["shortwave_radiation"], n_steps)
+                ghi = np.where(ghi < 0.0, 0.0, ghi)  # negative irradiance is no light; NaN stays NaN
                 speed = members_matrix(members["wind_speed_10m"], n_steps, wind_ids)
                 direction = members_matrix(members["wind_direction_10m"], n_steps, wind_ids)
 
@@ -683,6 +686,8 @@ class OpenMeteoClient:
                         series = pd.Series(np.nan, index=range(n_steps), dtype="float64")
                     else:
                         series = pd.to_numeric(pd.Series(raw_values), errors="coerce").astype("float64")
+                    if var in IRRADIANCE_VARIABLES:
+                        series = series.clip(lower=0.0)  # models give e.g. -1 W/m² at night
 
                     if series.isna().all():
                         missing_vars.append(var)

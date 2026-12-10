@@ -275,7 +275,7 @@ def test_the_clear_sky_is_the_backends_curve():
 # ---------------------------------------------------------------- the plan, as the API answers
 
 
-def tiny_plan(night_km: float) -> Plan:
+def tiny_plan(night_km: float, kind: str = "night") -> Plan:
     # 1 km at 60, 1 km at 60, 0.5 km at 30 km/h from 16:58 in Darwin; the window closes at 17:00, so
     # the car spends the night at night_km and drives the last 0.5 km at 08:00 next morning (1 min).
     start = datetime(2025, 8, 24, 7, 28, tzinfo=UTC)
@@ -291,7 +291,7 @@ def tiny_plan(night_km: float) -> Plan:
             "soc": [0.9, 0.8, 0.85],
         }
     )
-    night = ("night", night_km, start + timedelta(minutes=2), morning, 0.8, 0.85)
+    night = (kind, night_km, start + timedelta(minutes=2), morning, 0.8, 0.85)
     stops = pd.DataFrame([night], columns=STOP_COLUMNS)
     return Plan(segments, stops, start, arrival[-1], final_soc=0.85, min_soc=0.8)
 
@@ -322,6 +322,15 @@ def test_race_days_end_at_each_night_on_the_way():
         {"day": 2, "start_km": 2.0, "end_km": 2.5},
     ]
     assert race_days(tiny_plan(night_km=0.0), 0.0) == [{"day": 1, "start_km": 0.0, "end_km": 2.5}]
+
+
+def test_a_control_stop_the_window_closes_during_ends_the_day_too():
+    # The optimiser keeps a control stop reached just before 17:00 as one stop until the morning
+    # (kind control_stop): it ends day 1 like a night.
+    assert race_days(tiny_plan(night_km=2.0, kind="control_stop"), 0.0) == [
+        {"day": 1, "start_km": 0.0, "end_km": 2.0},
+        {"day": 2, "start_km": 2.0, "end_km": 2.5},
+    ]
 
 
 def test_the_cruise_speed_is_the_average_moving_speed():
