@@ -44,7 +44,6 @@ import pandas as pd
 import yaml
 
 from solar_race_planner.ingest.open_meteo import OUTPUT_COLUMNS, RETRYABLE_STATUS_CODES, WEATHER_VARIABLES
-from solar_race_planner.ingest.stations import reference_window
 
 HISTORICAL_FORECAST_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
@@ -246,6 +245,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         raise SystemExit(
             f"{args.points} is missing: run `python -m solar_race_planner.ingest.forecast_points`"
         )
+    # Imported here: stations needs the geo extra, which the API image (and the live forecast
+    # refresh, which imports this module) does not install
+    from solar_race_planner.ingest.stations import reference_window
+
     race = yaml.safe_load(args.config.read_text())
     window = reference_window(race["reference_race"])
     points = load_points(args.points)

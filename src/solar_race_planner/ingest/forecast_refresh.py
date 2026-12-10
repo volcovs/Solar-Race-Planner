@@ -45,7 +45,7 @@ from solar_race_planner.ingest.forecast_contract import validate, write_forecast
 from solar_race_planner.ingest.historical_forecasts import publish_delay
 from solar_race_planner.ingest.open_meteo import OpenMeteoClient, RoutePoint
 from solar_race_planner.ingest.open_meteo_ensemble import point_headings
-from solar_race_planner.storage.models import WeatherForecast
+from solar_race_planner.storage.models import RouteSegment, WeatherForecast
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +240,21 @@ def live_fetch(points: pd.DataFrame, segments: pd.DataFrame, model: str, forecas
     return fetch
 
 
+def ensure_route(session_factory: Callable[[], Session], segments_path: Path) -> int:
+    """Load the route into `route_segments` from segments.parquet when the database has none (a new
+    deployment), so one refresh gives the API its route, forecast and plan. Returns the rows loaded.
+    """
+    from solar_race_planner.storage.parquet_io import import_route_from_parquet
+
+    with session_factory() as session:
+        if session.execute(select(RouteSegment.id).limit(1)).first() is not None:
+            return 0
+        rows = import_route_from_parquet(session, segments_path)
+        session.commit()
+    logger.info("loaded the route: %s segments from %s", rows, segments_path)
+    return rows
+
+
 def plan_if_due(result: Result, session_factory: Callable[[], Session]) -> str | None:
     """Plan the race (serve.job_runner.plan_from_start) after a new forecast, or when there is a
     forecast but no plan yet, so the web app always shows a plan on the latest forecast. A failed plan
@@ -291,6 +306,7 @@ def main(argv: Sequence[str] | None = None, sleep: Callable[[float], None] = tim
         from solar_race_planner.storage.db import SessionLocal
 
         session_factory = SessionLocal
+        ensure_route(session_factory, args.segments)
     fetch = live_fetch(points, segments, args.model, args.days, args.out / "raw")
     delay = publish_delay(args.model)
 

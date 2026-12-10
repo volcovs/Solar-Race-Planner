@@ -8,6 +8,7 @@ COPY src ./src
 COPY configs ./configs
 COPY alembic.ini ./
 COPY migrations ./migrations
+COPY data/route ./data/route
 RUN pip install --no-cache-dir --no-deps .
 
 EXPOSE 8000
