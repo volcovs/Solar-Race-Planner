@@ -17,14 +17,17 @@ from sqlalchemy.pool import StaticPool
 from solar_race_planner.ingest.forecast_contract import sample_forecast, validate_file
 from solar_race_planner.ingest.forecast_refresh import (
     POINTER,
+    Result,
     database_rows,
     issued_at,
     main,
     next_refresh,
+    plan_if_due,
     read_pointer,
     refresh,
 )
 from solar_race_planner.serve.app import app
+from solar_race_planner.storage import access
 from solar_race_planner.storage.db import Base, get_db
 from solar_race_planner.storage.models import WeatherForecast
 
@@ -300,3 +303,59 @@ def test_the_pointer_is_plain_json(tmp_path, sessions):
     info = json.loads((tmp_path / POINTER).read_text())
 
     assert set(info) == {"file", "issued_at", "rows", "written_at"}
+
+
+# ---------------------------------------------------------------- planning after a refresh
+
+
+def test_a_new_forecast_plans_the_race_from_the_start(tmp_path, sessions, monkeypatch):
+    # After a new forecast the race is planned from km 0 at SRP_RACE_START, as a stored plan job,
+    # so GET /plan shows a plan on the latest forecast. (No route stored: the race config's corridor.)
+    monkeypatch.setenv("SRP_RACE_START", "2025-08-24T08:00+09:30")
+    refresh(lambda: forecast(), POINTS, tmp_path, sessions)
+
+    job_id = plan_if_due(Result("new", RUN), sessions)
+
+    with sessions() as session:
+        job = access.get_job(session, job_id)
+        assert job.status == "completed" and job.plan_id == access.latest_plan_id(session)
+        assert job.result["start_time"] == "2025-08-23T22:30:00Z"
+        assert job.result["inputs"]["start_km"] == 0.0
+
+
+def test_planning_waits_for_a_new_forecast_unless_there_is_no_plan(sessions, monkeypatch):
+    planned = []
+    monkeypatch.setattr(
+        "solar_race_planner.serve.job_runner.plan_from_start", lambda _f: planned.append(1) or "j"
+    )
+
+    assert plan_if_due(Result("failed"), sessions) is None  # no forecast at all: nothing to plan on
+    assert plan_if_due(Result("unchanged", RUN), sessions) == "j"  # a forecast but no plan yet
+    with sessions() as session:
+        plan = {"car_profile_hash": "x", "start_km": 0.0, "start_time": RUN, "status": "completed"}
+        access.save_plan(session, plan, [])
+    assert plan_if_due(Result("unchanged", RUN), sessions) is None  # same forecast, plan exists
+    assert plan_if_due(Result("new", RUN), sessions) == "j"
+    assert len(planned) == 2
+
+
+def test_a_failed_plan_does_not_stop_the_refresh(sessions, monkeypatch, caplog):
+    def broken(_factory):
+        raise RuntimeError("planner down")
+
+    monkeypatch.setattr("solar_race_planner.serve.job_runner.plan_from_start", broken)
+    assert plan_if_due(Result("new", RUN), sessions) is None
+    assert "planning after the refresh failed" in caplog.text
+
+
+def test_the_race_start_is_srp_race_start_else_the_next_race_morning(monkeypatch):
+    from solar_race_planner.serve.job_runner import race_start
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)  # 21:30 in Darwin
+    monkeypatch.delenv("SRP_RACE_START", raising=False)
+    assert race_start(now) == datetime(2026, 12, 10, 22, 30, tzinfo=UTC)  # 08:00 next morning
+    monkeypatch.setenv("SRP_RACE_START", "2026-12-14T08:00+09:30")
+    assert race_start(now) == datetime(2026, 12, 13, 22, 30, tzinfo=UTC)
+    monkeypatch.setenv("SRP_RACE_START", "2026-12-14T08:00")
+    with pytest.raises(ValueError, match="needs a zone"):
+        race_start(now)

@@ -745,7 +745,7 @@ The plan explainer (AI-05): a question in plain language, answered with numbers 
 only. Body `{"question": "..."}` (1–500 characters). With `GEMINI_API_KEY` set, Google Gemini answers by
 calling the tools; without it, or when the Gemini API fails, fixed templates answer the demo questions
 (why the plan drives as it does at a km, clouds earlier or later, a plan summary) and decline the rest.
-Until BE-04 and BE-05 exist, the tools read a labelled sample plan.
+The tools read the latest stored plan (what `GET /plan` serves) and the forecast along it; `run_scenario` re-plans with `plan_race` from that plan's start. Without a plan the tools say so.
 
 | Field | Type | Meaning |
 |---|---|---|

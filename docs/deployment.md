@@ -58,6 +58,11 @@ invalid fetch changes nothing, so the API keeps serving the last good forecast; 
 says how old it is. It needs `data/route/forecast_points.parquet` and `segments.parquet` (under
 `SRP_DATA_DIR`) and the database (`SRP_DATABASE_URL`).
 
+After a new forecast (or when the database has a forecast but no plan) it plans the race from the start
+line as a plan job, so `GET /plan` always shows a plan on the latest forecast: from `SRP_RACE_START`
+(ISO 8601 with a zone, e.g. `2026-12-14T08:00+09:30`) if set, else the next 08:00 on the race clock.
+`--no-plan` skips it.
+
 **Laptop (offline race setup):** `docker compose up` starts the `forecast` service, which runs it with
 `--loop`: shortly after every model run (ECMWF runs start at 00/06/12/18 UTC and are public about 8 h
 later, so at 02/08/14/20 UTC), retrying every 30 min while there is no signal or no new run.

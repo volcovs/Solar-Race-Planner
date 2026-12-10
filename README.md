@@ -252,7 +252,7 @@ address.
 The plan explainer (`POST /assistant`, try it at http://localhost:8000/docs) answers with Google Gemini when
 `GEMINI_API_KEY` is set in `.env` (a free key from aistudio.google.com; see `.env.example`; `docker compose`
 reads it too), and with canned answers to the demo
-questions when it isn't. It runs on sample data until the plan API exists.
+questions when it isn't. It answers from the latest stored plan and re-plans what-ifs with the planner.
 
 **Everything at once** (API, web app, PostGIS):
 
@@ -408,8 +408,9 @@ A tag such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rer
 ## Known gaps
 
 - **Plans need a forecast in the database.** `ingest.forecast_refresh` loads it into
-  `weather_forecasts` (docker compose runs it in a loop). Until it has run, plans use clear skies,
-  and their `provenance` says so.
+  `weather_forecasts` (docker compose runs it in a loop) and then plans the race from the start line
+  (at `SRP_RACE_START`, else the next 08:00 race morning), so `GET /plan` has a plan on the latest
+  forecast. Until it has run there is no plan.
 - **The route is loaded with a Python one-liner.** There is no CLI for
   `import_route_from_parquet` yet (see [Load the database](#load-the-database)).
 - **The API still runs the cruise-speed planner.** The DP optimiser (`model/optimiser.py`) and

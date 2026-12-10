@@ -3,17 +3,16 @@
 import logging
 import os
 from dataclasses import asdict
-from functools import lru_cache
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
 
 from solar_race_planner import __version__
 from solar_race_planner.assistant.assistant import ask, live_configured, offline
 from solar_race_planner.assistant.limits import RateLimiter
-from solar_race_planner.assistant.tools import SamplePlanSource
-from solar_race_planner.model.car import CarConfig
+from solar_race_planner.serve.plan_source import StoredPlanSource
 from solar_race_planner.serve.routers import (
     jobs,
     layers,
@@ -25,6 +24,7 @@ from solar_race_planner.serve.routers import (
     telemetry,
     weather,
 )
+from solar_race_planner.storage.db import get_db
 
 # Our own log lines (e.g. each assistant tool call) at INFO, next to uvicorn's.
 package_log = logging.getLogger("solar_race_planner")
@@ -115,12 +115,6 @@ class AssistantQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=500)
 
 
-@lru_cache(maxsize=1)
-def plan_source() -> SamplePlanSource:
-    """The sample plan until /plan and /scenarios exist (BE-04, BE-05)."""
-    return SamplePlanSource(CarConfig.from_yaml())
-
-
 # Each live question is a Gemini call (limited on the free tier): cap them, and answer from the
 # canned templates beyond the cap.
 limiter = RateLimiter(
@@ -130,10 +124,10 @@ limiter = RateLimiter(
 
 
 @app.post("/assistant")
-def assistant(body: AssistantQuestion, request: Request) -> dict:
+def assistant(body: AssistantQuestion, request: Request, db: Session = Depends(get_db)) -> dict:
     """Answer a question about the plan in plain language; see docs/data-contracts.md."""
     if live_configured():
         refused = limiter.check(request.client.host if request.client else "unknown")
         if refused:
-            return asdict(offline(body.question, plan_source(), refused))
-    return asdict(ask(body.question, plan_source()))
+            return asdict(offline(body.question, StoredPlanSource(db), refused))
+    return asdict(ask(body.question, StoredPlanSource(db)))

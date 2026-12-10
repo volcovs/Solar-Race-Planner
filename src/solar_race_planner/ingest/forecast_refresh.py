@@ -240,6 +240,32 @@ def live_fetch(points: pd.DataFrame, segments: pd.DataFrame, model: str, forecas
     return fetch
 
 
+def plan_if_due(result: Result, session_factory: Callable[[], Session]) -> str | None:
+    """Plan the race (serve.job_runner.plan_from_start) after a new forecast, or when there is a
+    forecast but no plan yet, so the web app always shows a plan on the latest forecast. A failed plan
+    is logged and the refresh goes on. Returns the plan job's id, None when nothing was planned.
+    """
+    from solar_race_planner.serve.job_runner import plan_from_start
+    from solar_race_planner.storage import access
+
+    if result.issued_at is None:
+        return None
+    try:
+        if result.status != "new":
+            with session_factory() as session:
+                if access.latest_plan_id(session) is not None:
+                    return None
+        job_id = plan_from_start(session_factory)
+        with session_factory() as session:
+            job = access.get_job(session, job_id)
+        if job is not None:
+            logger.info("plan job %s %s %s", job_id, job.status, job.error or "")
+        return job_id
+    except Exception:
+        logger.exception("planning after the refresh failed; the forecast is stored")
+        return None
+
+
 def main(argv: Sequence[str] | None = None, sleep: Callable[[float], None] = time.sleep) -> None:
     root = data_dir()
     parser = argparse.ArgumentParser(description="Refresh the forecast after each model run.")
@@ -251,6 +277,7 @@ def main(argv: Sequence[str] | None = None, sleep: Callable[[float], None] = tim
     parser.add_argument("--keep-issues", type=int, default=KEEP_ISSUES)
     parser.add_argument("--no-db", action="store_true", help="write the files only")
     parser.add_argument("--loop", action="store_true", help="refresh after every model run, forever")
+    parser.add_argument("--no-plan", action="store_true", help="don't plan the race after a new forecast")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
@@ -273,6 +300,8 @@ def main(argv: Sequence[str] | None = None, sleep: Callable[[float], None] = tim
         logger.info(
             "refresh %s: %s rows, serving forecast %s %s", result.status, result.rows, age, result.error
         )
+        if session_factory is not None and not args.no_plan:
+            plan_if_due(result, session_factory)
         if not args.loop:
             if result.status == "failed":
                 raise SystemExit(1)
