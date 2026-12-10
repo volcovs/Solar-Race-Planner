@@ -199,6 +199,22 @@ def test_fetch_ensemble_quantiles_too_few_members_gives_nan(tmp_path: Path) -> N
     assert df[["ghi_p10", "ghi_p50", "ghi_p90"]].isna().all().all()
 
 
+def test_fetch_ensemble_quantiles_clip_negative_members_to_zero(tmp_path: Path) -> None:
+    # Members 0-4 say -20 W/m² at the first step (no light): read as 0, so the P10 is 0, not -20.
+    def handler(request: httpx.Request) -> httpx.Response:
+        block = _ensemble_block([ECMWF])
+        for member in range(5):
+            tag = "" if member == 0 else f"_member{member:02d}"
+            block[f"shortwave_radiation{tag}"] = [-20.0, 1.0]
+        return httpx.Response(200, json={"hourly": block})
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    with OpenMeteoClient(cache_dir=tmp_path, http_client=http_client) as client:
+        df = client.fetch_ensemble_quantiles([RoutePoint("p1", -12.46, 130.84)], models=[ECMWF])
+    assert df.ghi_p10.iloc[0] == 0.0
+    assert (df[["ghi_p10", "ghi_p50", "ghi_p90"]] >= 0).all().all()
+
+
 def test_fetch_ensemble_quantiles_missing_variable_is_nan_with_warning(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return _handler(request, missing={GEFS: {"shortwave_radiation"}})

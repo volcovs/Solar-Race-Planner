@@ -134,6 +134,29 @@ def test_fetch_forecast_rejects_string_or_empty_models(tmp_path: Path) -> None:
             client.fetch_forecast(points, models=[])
 
 
+def test_fetch_forecast_clips_negative_irradiance_to_zero(tmp_path: Path) -> None:
+    # Models report e.g. -1 W/m² at night; that is no light, and the contract (WX-08) rejects it.
+    # Other variables keep their sign: -3 °C stays -3.
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/static/meta.json"):
+            return _mock_open_meteo_handler(request)
+        payload = _make_location_payload(-12.46, 130.84, models=["ecmwf_ifs"])
+        block = payload["hourly"]
+        block["shortwave_radiation"] = [-1.0, 5.0]
+        block["direct_normal_irradiance"] = [-0.5, None]
+        block["temperature_2m"] = [-3.0, 20.0]
+        return httpx.Response(200, json=payload)
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    points = [RoutePoint(point_id="p1", lat=-12.46, lon=130.84)]
+    with OpenMeteoClient(cache_dir=tmp_path, http_client=http_client) as client:
+        df = client.fetch_forecast(points, models=["ecmwf_ifs"])
+
+    assert df.shortwave_radiation.tolist() == [0.0, 5.0]
+    assert df.direct_normal_irradiance.iloc[0] == 0.0 and np.isnan(df.direct_normal_irradiance.iloc[1])
+    assert df.temperature_2m.tolist() == [-3.0, 20.0]
+
+
 def test_fetch_forecast_missing_variables_become_nan_with_warning(tmp_path: Path) -> None:
     # Simulate UKMO lacking direct_normal_irradiance and diffuse_radiation in Australia.
     missing = {"ukmo_seamless": {"direct_normal_irradiance", "diffuse_radiation"}}
