@@ -1,7 +1,7 @@
 # Publishes a GitHub Release when a version tag (v1.2.3, or v1.2.3-rc.1 for a pre-release)
 # is pushed. It checks the tag sits on main and matches the code's version, runs the tests,
 # then writes the notes from the pull requests merged since the last release.
-# How to cut one: README.md, "Release".
+# How to cut one: docs/development.md, "Deploy and release".
 name: Release
 
 on:

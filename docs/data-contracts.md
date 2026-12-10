@@ -6,6 +6,39 @@ bump and a note in the team channel.
 All tables are stored in PostGIS / (Geo)Parquet, rasters are COGs. Times are UTC. Distances are km
 from the start line (Darwin).
 
+## API endpoints at a glance
+
+Interactive docs are at `http://localhost:8000/docs`. The request and response shapes are in the
+`API:` sections below.
+
+**Web app endpoints** (root):
+
+| Method and path | What | Used by |
+|---|---|---|
+| `GET /health` | Status and version | Status pill, deploy smoke test |
+| `GET /route` | Route as GeoJSON: simplified line, start, control stops, finish, and one feature per km with its road attributes | Overview, Map, Re-plan |
+| `GET /route/segments?start_km=&end_km=` | Every 100 m segment in a window (at most 200 km) | Map detail |
+| `GET /plan` | Latest plan: per-km time, speed and SoC on P10/P50/P90, stops, race days | Overview, Plan, Map, Re-plan |
+| `GET /forecast` | Newest forecast at the latest plan's km and planned times: irradiance, headwind | Map, offline banner |
+| `GET /forecast/status` | When the newest forecast was issued and how old it is | Stale-forecast banner |
+| `GET /layers/{landcover\|z0}` | Map layer: tile URLs, legend, credit | Map |
+| `POST /plan/run` | Start a plan job; returns `202` and `status_url` | Scripts, operators |
+| `GET /jobs/{id}` | Job status (`queued`, `running`, `completed`, `failed`) and result | Polling |
+| `POST /replan` | Plan from the car's km, time and SoC to the finish, with the Car page's car | Re-plan |
+| `POST /scenarios` | One to three what-if variants (start SoC, cloud timing, forecast band, drag, strategy) side by side | What-if |
+| `POST /assistant` | The plan explainer: answers a question about the latest plan | Chat panel |
+
+**Raw data and files** (`/api/v1`):
+
+| Method and path | What |
+|---|---|
+| `GET /api/v1/route?start_km=&end_km=` | Route segments as rows, with provenance |
+| `GET /api/v1/forecast?km=&valid_time=` | Stored forecasts; the nearest one to a km and time |
+| `GET /api/v1/plan/latest`, `GET /api/v1/plan/{id}` | Stored plans with their segments |
+| `GET /api/v1/plan/{id\|latest}/export.csv`, `.../export.pdf` | A plan day by day in local race time, as CSV or a printable PDF |
+| `POST /api/v1/telemetry` | Live telemetry (needs `Authorization: Bearer <TELEMETRY_TOKEN>`) |
+| `GET /api/v1/telemetry/latest` | Newest telemetry reading |
+
 ---
 
 # Part 1: GeoParquet & Raw Data Files

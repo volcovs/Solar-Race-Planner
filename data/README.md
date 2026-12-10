@@ -2,7 +2,7 @@
 
 Local cache for pipeline outputs: route, forecasts, plans, back-tests.
 Everything here except this file is git-ignored. Build it with the pipeline commands
-in the main README; formats are in `docs/data-contracts.md`.
+in `docs/development.md`; formats are in `docs/data-contracts.md`.
 
 ```
 data/

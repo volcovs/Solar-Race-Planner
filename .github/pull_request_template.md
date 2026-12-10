@@ -4,7 +4,7 @@
 
 ## How I tested it
 
-- [ ] Lint, `pytest` and `npm test` pass (commands in the README)
+- [ ] Lint, `pytest` and `npm test` pass (commands in `docs/development.md`)
 - [ ] New code has a test that runs without network or Earth Engine
 - [ ] Outputs record provenance (STAC / Earth Engine IDs, git SHA) where they write files
 
