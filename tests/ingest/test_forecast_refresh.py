@@ -19,6 +19,7 @@ from solar_race_planner.ingest.forecast_refresh import (
     POINTER,
     Result,
     database_rows,
+    ensure_route,
     issued_at,
     main,
     next_refresh,
@@ -359,3 +360,15 @@ def test_the_race_start_is_srp_race_start_else_the_next_race_morning(monkeypatch
     monkeypatch.setenv("SRP_RACE_START", "2026-12-14T08:00")
     with pytest.raises(ValueError, match="needs a zone"):
         race_start(now)
+
+
+def test_a_new_database_gets_the_route_from_the_committed_segments(tmp_path, sessions):
+    # A fresh deployment has no route: the refresh loads it from data/route/segments.parquet (in the
+    # image), once. The first 20 segments stand in for the route here.
+    segments = tmp_path / "segments.parquet"
+    pd.read_parquet("data/route/segments.parquet").head(20).to_parquet(segments)
+
+    assert ensure_route(sessions, segments) == 20
+    assert ensure_route(sessions, segments) == 0  # already there: nothing loaded again
+    with sessions() as session:
+        assert len(access.get_route_segments(session)) == 20

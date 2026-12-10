@@ -3,10 +3,16 @@
 *.key
 *service-account*.json
 
-# Data: seeded by scripts, never committed
+# Data: built by the ingest scripts, not committed, except the route the deployed services load
+# (data/route/README.md; the Dockerfile copies it into the image)
 data/*
 !data/README.md
 !data/.gitkeep
+!data/route/
+data/route/*
+!data/route/README.md
+!data/route/segments.parquet
+!data/route/forecast_points.parquet
 
 # Python
 __pycache__/

@@ -56,7 +56,10 @@ with its ensemble's P10/P50/P90), validates it (WX-08), writes `data/forecasts/l
 stores it in `weather_forecasts` and only then moves `data/forecasts/live/latest.json`. A failed or
 invalid fetch changes nothing, so the API keeps serving the last good forecast; `GET /forecast/status`
 says how old it is. It needs `data/route/forecast_points.parquet` and `segments.parquet` (under
-`SRP_DATA_DIR`) and the database (`SRP_DATABASE_URL`).
+`SRP_DATA_DIR`) and the database (`SRP_DATABASE_URL`). Both route files are committed (`data/route/`) and
+copied into the image at `/app/data/route/`. When the database has no route yet (a new deployment), it
+loads `segments.parquet` into `route_segments` first, so one run fills an empty database: route, forecast,
+plan.
 
 After a new forecast (or when the database has a forecast but no plan) it plans the race from the start
 line as a plan job, so `GET /plan` always shows a plan on the latest forecast: from `SRP_RACE_START`
@@ -67,12 +70,17 @@ line as a plan job, so `GET /plan` always shows a plan on the latest forecast: f
 `--loop`: shortly after every model run (ECMWF runs start at 00/06/12/18 UTC and are public about 8 h
 later, so at 02/08/14/20 UTC), retrying every 30 min while there is no signal or no new run.
 
-**Northflank (hosted demo):** create a **Cron Job** service from the same image, linked to the
-PostgreSQL addon like the `api` service (`SRP_DATABASE_URL`), with:
+**Northflank (hosted demo):** create a **Cron Job** service from the same image as the `api` service, with:
 - schedule `5 2,8,14,20 * * *` (UTC);
-- command `python -m solar_race_planner.ingest.forecast_refresh` (one refresh; exits 1 if it failed);
-- `SRP_DATA_DIR` pointing at a volume that holds `route/forecast_points.parquet` and `route/segments.parquet`
-  (the image does not contain `data/`), and keeps `forecasts/live/` between runs.
+- command override `sh -c "alembic upgrade head && python -m solar_race_planner.ingest.forecast_refresh"`
+  (one refresh; exits 1 if it failed);
+- environment `SRP_DATABASE_URL=${POSTGRES_URI}` from the PostgreSQL addon, exactly as on the `api`
+  service, and optionally `SRP_RACE_START`;
+- no volume needed: the route comes with the image, and the stored forecast lives in the database
+  (each run writes its parquet copy under `data/forecasts/live/`, which a cron container discards).
+
+Run the job once by hand after creating it (or after resetting the database): it loads the route, the
+forecast (about 10 minutes, Open-Meteo is rate-limited) and the first plan, after which the web app shows it.
 
 
 ---

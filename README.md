@@ -220,20 +220,12 @@ python -m solar_race_planner.evaluate.tree_shading --car <car.yaml>   # does roa
 ```bash
 docker compose up -d db                                # PostGIS on localhost:5432
 alembic upgrade head                                   # tables (the API container also does this on start)
-python -c "from solar_race_planner.storage.db import SessionLocal; \
-from solar_race_planner.storage.parquet_io import import_route_from_parquet; \
-print(import_route_from_parquet(SessionLocal(), 'data/route/segments.parquet'), 'segments')"
+python -m solar_race_planner.ingest.forecast_refresh   # route (first time), live forecast, first plan
 ```
 
-Then make the first plan. Start the API (next step), then:
-
-```bash
-curl -X POST localhost:8000/plan/run -H 'Content-Type: application/json' \
-  -d '{"start_time": "2025-08-24T08:00:00+09:30", "start_soc": 1.0}'
-curl localhost:8000/jobs/<job_id>          # until "status": "completed"
-```
-
-Until a plan exists, the pages say "No plan in the database yet."
+The refresh loads `data/route/segments.parquet` when the database has no route, fetches the forecast
+(about 10 minutes) and plans the race from the start line. Until a plan exists, the pages say
+"No plan in the database yet."
 
 ### Start
 
@@ -411,8 +403,8 @@ A tag such as `v0.2.0-rc.1` makes a pre-release. After changing the version, rer
   `weather_forecasts` (docker compose runs it in a loop) and then plans the race from the start line
   (at `SRP_RACE_START`, else the next 08:00 race morning), so `GET /plan` has a plan on the latest
   forecast. Until it has run there is no plan.
-- **The route is loaded with a Python one-liner.** There is no CLI for
-  `import_route_from_parquet` yet (see [Load the database](#load-the-database)).
+- **The route is loaded by the forecast refresh.** On a database with no route it imports
+  `data/route/segments.parquet` (committed, and in the image) before fetching the forecast.
 - **The API still runs the cruise-speed planner.** The DP optimiser (`model/optimiser.py`) and
   the arrival-time ↔ forecast loop are not behind `/plan/run`, `/replan` or `/scenarios` yet.
 - **The map layers come from Microsoft Planetary Computer.** The architecture names Earth
