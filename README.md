@@ -4,6 +4,8 @@ We're building a **race strategy app for solar cars**. It tells the team how fas
 
 The showcase is the **Bridgestone World Solar Challenge (BWSC)**: about 3,000 km from Darwin to Adelaide through the outback, run since 1987.
 
+![The race overview: finish time, distance, battery at the finish and on a cloudy day, and the route](docs/images/overview.jpg)
+
 ## What it does
 
 - **Speed plan.** Optimises the speed along the whole route against the live weather forecast,
@@ -17,6 +19,37 @@ The showcase is the **Bridgestone World Solar Challenge (BWSC)**: about 3,000 km
 - **Plan explainer.** A chat panel that answers questions about the current plan.
 - **Works on a phone, offline.** Installs to the home screen and keeps the last plan, forecast
   and map tiles for when there is no signal.
+- **Past races.** A race picker in the header switches to a past race, planned on the forecasts
+  issued for it at the time.
+
+## What it looks like
+
+These are screenshots of the running app on a real plan and a real forecast.
+
+**Map and race timeline.** The route with its control stops, and under it battery, target speed,
+sunlight and headwind along the whole race.
+
+![Route map with the race timeline](docs/images/map-timeline.jpg)
+
+**What-if.** "Plan for a cloudy day" compares the current plan (left) with one made for the
+cloudy (P10) forecast (right): about five hours slower, but the battery stays above the minimum
+all race.
+
+![What-if: the current plan next to a plan for a cloudy day](docs/images/what-if-cloudy.jpg)
+
+**Re-plan.** Enter where the car is, the race day and time, and the battery; the new plan is shown
+against the previous one, stop by stop.
+
+![Re-plan from km 1,200 on day 2, compared with the previous plan](docs/images/replan.jpg)
+
+**Plan explainer.** The chat panel answers questions about the current plan from its numbers; a km
+in an answer opens the map there.
+
+![The chat panel answering "Why slow down at km 1,200?"](docs/images/plan-explainer.jpg)
+
+**On a phone.** The same app with a tab bar at the bottom.
+
+<img src="docs/images/phone.jpg" alt="The race overview on a phone" width="300">
 
 ## On a phone
 
@@ -38,7 +71,7 @@ docker compose up --build
 - Web app: http://localhost:5173
 - API and its interactive docs: http://localhost:8000/docs
 
-The first forecast refresh loads the route, fetches the forecast (about 10 minutes) and makes the
+The first forecast refresh loads the route, fetches the forecast (about 3 minutes) and makes the
 first plan; until then the pages say "No plan in the database yet."
 
 For local development without Docker, building the data, training the models, tests and
