@@ -92,7 +92,7 @@ export function ReplanPage() {
 
       {plan && (
         <form onSubmit={submit} noValidate className="max-w-3xl rounded-card border border-line bg-surface p-5">
-          <div className="grid gap-5 sm:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 md:grid-cols-[2fr_3fr_2fr]">
             <Field label="Position, km" error={errors.km} note={locateNote(locate, canLocate)}>
               {(props) => (
                 <div className="flex gap-2">
@@ -134,7 +134,13 @@ export function ReplanPage() {
                       </option>
                     ))}
                   </select>
-                  <input {...props} type="time" value={fields.clock} onChange={(e) => set("clock")(e.target.value)} />
+                  <input
+                    {...props}
+                    className={`${props.className} min-w-36`}
+                    type="time"
+                    value={fields.clock}
+                    onChange={(e) => set("clock")(e.target.value)}
+                  />
                 </div>
               )}
             </Field>

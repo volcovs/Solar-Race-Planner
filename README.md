@@ -47,6 +47,12 @@ in an answer opens the map there.
 
 ![The chat panel answering "Why slow down at km 1,200?"](docs/images/plan-explainer.jpg)
 
+**Light and dark theme.** The moon/sun button in the header switches between them. Until you
+choose, the app follows the device's light or dark setting; after that it remembers your choice on
+that device. The map switches to dark tiles too.
+
+![Route map and race timeline in the dark theme](docs/images/map-dark.jpg)
+
 **On a phone.** The same app with a tab bar at the bottom.
 
 <img src="docs/images/phone.jpg" alt="The race overview on a phone" width="300">
