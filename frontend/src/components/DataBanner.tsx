@@ -52,8 +52,7 @@ export function DataBanner() {
         <CalendarDays className="size-4 shrink-0" aria-hidden />
         <p>
           Past race, {raceDate(race)}: planned on the forecast as issued
-          {issued ? ` on ${day(issued.toISOString(), race.timezone)}` : ""}.{" "}
-          <span className="text-ink-muted">Weather bands are estimated: no ensemble was archived.</span>
+          {issued ? ` on ${day(issued.toISOString(), race.timezone)}` : ""}.
         </p>
       </aside>
     );
