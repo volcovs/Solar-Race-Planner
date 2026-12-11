@@ -1,10 +1,14 @@
-import { Clock, WifiOff } from "lucide-react";
+import { CalendarDays, Clock, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getForecast } from "../lib/api";
+import { chosenRace } from "../lib/race";
 import { useOnline } from "../lib/useOnline";
+import { day, raceDate } from "./RacePicker";
 
-/** Older than this, the forecast is worth a warning even with signal. */
-const STALE_HOURS = 6;
+/** Older than this, the forecast is worth a warning even with signal. Its age counts from the model
+ * run's start, and runs are public about 8 h later, every 6 h: a just-refreshed forecast is about 8 h
+ * old and the next one is due by about 14 h. Past 20 h, at least one refresh has been missed. */
+const STALE_HOURS = 20;
 
 const relative = new Intl.RelativeTimeFormat("en");
 
@@ -37,6 +41,22 @@ export function DataBanner() {
       active = false;
     };
   }, [online]);
+
+  const race = chosenRace();
+  if (online && race?.archived)
+    return (
+      <aside
+        aria-label="Data status"
+        className="flex items-center gap-2 border-b border-line bg-surface-muted px-4 py-2 text-sm text-ink md:px-6"
+      >
+        <CalendarDays className="size-4 shrink-0" aria-hidden />
+        <p>
+          Past race, {raceDate(race)}: planned on the forecast as issued
+          {issued ? ` on ${day(issued.toISOString(), race.timezone)}` : ""}.{" "}
+          <span className="text-ink-muted">Weather bands are estimated: no ensemble was archived.</span>
+        </p>
+      </aside>
+    );
 
   const hours = issued ? (Date.now() - issued.getTime()) / 3_600_000 : 0;
   if (online && !(issued && hours > STALE_HOURS)) return null;

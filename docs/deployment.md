@@ -91,6 +91,14 @@ later, so at 02/08/14/20 UTC), retrying every 30 min while there is no signal or
 Run the job once by hand after creating it (or after resetting the database): it loads the route, the
 forecast (about 3 minutes) and the first plan, after which the web app shows it.
 
+**A past race (optional):** `python -m solar_race_planner.ingest.archived_forecast` loads the forecasts
+for the reference race in `configs/race.bwsc.yaml` (BWSC 2025, start 24 Aug 2025) as they were issued a
+day ahead (Open-Meteo Previous Runs), stores them as one issue and plans that race on them (about
+20 s). `--start 2025-08-24T08:00+09:30` picks another start. The web app's header then offers the race
+next to the current one; the live refresh never prunes it. The archive has no ensemble, so its
+P10/P90 bands are derived from GHI. Run it once with the same environment as the cron job, e.g. as a
+one-off job with the command `python -m solar_race_planner.ingest.archived_forecast`.
+
 
 ---
 

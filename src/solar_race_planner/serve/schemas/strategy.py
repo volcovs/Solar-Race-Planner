@@ -89,6 +89,10 @@ class ReplanRequest(BaseModel):
     soc: Fraction = Field(description="State of charge now, 0-1")
     weather: Literal["p10", "p50", "p90"] = "p50"
     car: CarConfig | None = Field(default=None, description="Car profile; the reference car when omitted")
+    plan_id: str | None = Field(
+        default=None,
+        description="Plans for the race of this plan (GET /plans); the current race's when omitted",
+    )
 
 
 class ScenarioVariant(BaseModel):
@@ -114,6 +118,10 @@ class ScenarioRequest(BaseModel):
 
     scenarios: list[ScenarioVariant] = Field(min_length=1, max_length=MAX_SCENARIOS)
     car: CarConfig | None = Field(default=None, description="Car profile; the reference car when omitted")
+    plan_id: str | None = Field(
+        default=None,
+        description="Plans for the race of this plan (GET /plans); the current race's when omitted",
+    )
     start_km: float | None = Field(
         default=None, ge=0.0, allow_inf_nan=False, description="Defaults to the latest plan's start, else 0"
     )

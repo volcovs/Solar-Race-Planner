@@ -2,6 +2,7 @@ import type { AssistantReply } from "./assistant";
 import { currentCar } from "./car";
 import type { LayerName, MapLayer } from "./layers";
 import type { ForecastResponse, PlanResponse, ReplanRequest, Scenario } from "./plan";
+import { chooseRace, chosenPlanId, type RacePlan } from "./race";
 
 // Deployed builds set VITE_API_URL to the API URL; in dev, /api is proxied to localhost:8000.
 const BASE = import.meta.env.VITE_API_URL || "/api";
@@ -40,11 +41,30 @@ async function getMock<T>(path: "/plan" | "/forecast"): Promise<T> {
 
 export const getHealth = () => getJson<Health>("/health");
 
+/** `/plan` or `/forecast` of the race chosen in the header (lib/race.ts). A chosen race that is gone
+ * from the server (its plan deleted) falls back to the current race. */
+async function getRaceJson<T>(path: "/plan" | "/forecast", signal?: AbortSignal): Promise<T> {
+  const planId = chosenPlanId();
+  if (!planId) return getJson<T>(path, signal);
+  try {
+    return await getJson<T>(`${path}?plan_id=${encodeURIComponent(planId)}`, signal);
+  } catch (error) {
+    if (!(error instanceof Error && error.message.startsWith(`${path}?plan_id=${encodeURIComponent(planId)}: 404`)))
+      throw error;
+    chooseRace(null);
+    return getJson<T>(path, signal);
+  }
+}
+
 export const getPlan = (signal?: AbortSignal) =>
-  MOCK_API ? getMock<PlanResponse>("/plan") : getJson<PlanResponse>("/plan", signal);
+  MOCK_API ? getMock<PlanResponse>("/plan") : getRaceJson<PlanResponse>("/plan", signal);
 
 export const getForecast = (signal?: AbortSignal) =>
-  MOCK_API ? getMock<ForecastResponse>("/forecast") : getJson<ForecastResponse>("/forecast", signal);
+  MOCK_API ? getMock<ForecastResponse>("/forecast") : getRaceJson<ForecastResponse>("/forecast", signal);
+
+/** The races there are plans for (the header's race picker), latest start first; none in mock mode. */
+export const getRaces = (signal?: AbortSignal) =>
+  MOCK_API ? Promise.resolve<RacePlan[]>([]) : getJson<RacePlan[]>("/plans", signal);
 
 /** A new plan from where the car is now, for the car on the Car page (sent with the request). */
 export async function replan(request: ReplanRequest): Promise<PlanResponse> {
@@ -52,7 +72,7 @@ export async function replan(request: ReplanRequest): Promise<PlanResponse> {
   const res = await fetch(`${BASE}/replan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...request, car: currentCar() }),
+    body: JSON.stringify({ ...request, car: currentCar(), plan_id: chosenPlanId() }),
   });
   if (!res.ok) throw await failure("/replan", res);
   return res.json() as Promise<PlanResponse>;
@@ -64,7 +84,7 @@ export async function runScenarios(scenarios: Scenario[], signal?: AbortSignal):
   const res = await fetch(`${BASE}/scenarios`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ scenarios, car: currentCar() }),
+    body: JSON.stringify({ scenarios, car: currentCar(), plan_id: chosenPlanId() }),
     signal,
   });
   if (!res.ok) throw await failure("/scenarios", res);
@@ -76,7 +96,7 @@ export async function askAssistant(question: string, signal?: AbortSignal): Prom
   const res = await fetch(`${BASE}/assistant`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, plan_id: chosenPlanId() }),
     signal,
   });
   if (!res.ok) throw new Error(`/assistant: ${res.status}`);

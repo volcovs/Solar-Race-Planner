@@ -18,8 +18,9 @@ Interactive docs are at `http://localhost:8000/docs`. The request and response s
 | `GET /health` | Status and version | Status pill, deploy smoke test |
 | `GET /route` | Route as GeoJSON: simplified line, start, control stops, finish, and one feature per km with its road attributes | Overview, Map, Re-plan |
 | `GET /route/segments?start_km=&end_km=` | Every 100 m segment in a window (at most 200 km) | Map detail |
-| `GET /plan` | Latest plan: per-km time, speed and SoC on P10/P50/P90, stops, race days | Overview, Plan, Map, Re-plan |
-| `GET /forecast` | Newest forecast at the latest plan's km and planned times: irradiance, headwind | Map, offline banner |
+| `GET /plan?plan_id=` | Current race's latest plan (or a past race's, by id): per-km time, speed and SoC on P10/P50/P90, stops, race days | Overview, Plan, Map, Re-plan |
+| `GET /plans` | One plan per race start, latest first; `archived` marks past races | Race picker |
+| `GET /forecast?plan_id=` | The forecast the plan was made on, at its km and planned times: irradiance, headwind | Map, offline banner |
 | `GET /forecast/status` | When the newest forecast was issued and how old it is | Stale-forecast banner |
 | `GET /layers/{landcover\|z0}` | Map layer: tile URLs, legend, credit | Map |
 | `POST /plan/run` | Start a plan job; returns `202` and `status_url` | Scripts, operators |
@@ -203,6 +204,12 @@ otherwise), as Point features with all `route_segments` columns. For detail wher
 What the race timeline (FE-03) and the map read; served since SCRUM-39, and what the web app
 calls by default (SCRUM-88). `VITE_API_MOCK=true` answers them in the browser from
 `frontend/src/mocks/` instead. The TypeScript types are in `frontend/src/lib/plan.ts`.
+
+Both show the current race: the newest plan whose race started at most 10 days ago (or starts later).
+A past race's plan (`ingest.archived_forecast`, listed by `GET /plans` with `archived: true`) is shown
+only when asked for with `plan_id`; `POST /replan`, `POST /scenarios` and `POST /assistant` take the same
+`plan_id`. `/forecast` samples the forecast issue the plan was made on (the newest issued before the plan
+was made and before its race started), so a past race shows its own forecast, not today's.
 
 Both answer 404 until there is a plan. `/plan` is what the plan job stored (`GET /jobs/{id}`
 `result`), so it also carries that summary (`finish_eta`, `safe_under_p10`, `first_unsafe_km`,

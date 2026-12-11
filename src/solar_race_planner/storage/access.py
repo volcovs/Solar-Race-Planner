@@ -1,7 +1,7 @@
 """Data access functions for queries and mutations."""
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import desc, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -182,9 +182,8 @@ def get_plan(session: Session, plan_id: str) -> Plan | None:
 
 
 def get_latest_plan(session: Session) -> Plan | None:
-    """Retrieve the most recently calculated plan."""
-    stmt = select(Plan).order_by(desc(Plan.created_at))
-    return session.execute(stmt).scalars().first()
+    """The current plan (see `current_plan`): an archived race's plan never replaces it."""
+    return current_plan(session)
 
 
 def save_backtest_result(session: Session, backtest_data: dict) -> BacktestResult:
@@ -379,7 +378,55 @@ def get_plan_job_result(session: Session, plan_id: str) -> dict | None:
 
 
 def latest_plan_id(session: Session) -> str | None:
-    return session.execute(select(Plan.id).order_by(desc(Plan.created_at))).scalars().first()
+    """The current plan's id (see `current_plan`)."""
+    plan = current_plan(session)
+    return plan.id if plan is not None else None
+
+
+# A plan whose race started longer ago than this is an archived race's (a past race planned on the
+# forecasts issued for it): it is shown only when asked for by id, never instead of the current one.
+CURRENT_RACE_DAYS = 10
+
+
+def current_plan(session: Session, now: datetime | None = None) -> Plan | None:
+    """The plan the app shows by default: the newest plan for a race that started at most
+    CURRENT_RACE_DAYS ago (or starts later); the newest plan of all when there is none."""
+    since = _as_utc(now or datetime.now(UTC)) - timedelta(days=CURRENT_RACE_DAYS)
+    newest = select(Plan).order_by(desc(Plan.created_at))
+    current = session.execute(newest.where(Plan.start_time >= since)).scalars().first()
+    return current or session.execute(newest).scalars().first()
+
+
+def select_plan(session: Session, plan_id: str | None = None) -> Plan | None:
+    """The plan with this id, or the current plan when no id is given."""
+    return get_plan(session, plan_id) if plan_id else current_plan(session)
+
+
+def is_archived(plan: Plan, now: datetime | None = None) -> bool:
+    """Whether the plan is an archived race's (its race started over CURRENT_RACE_DAYS ago)."""
+    return _as_utc(plan.start_time) < _as_utc(now or datetime.now(UTC)) - timedelta(days=CURRENT_RACE_DAYS)
+
+
+def race_plans(session: Session, limit: int = 10) -> list[Plan]:
+    """The newest plan of each race start (the race-date picker's choices), latest start first."""
+    plans = session.execute(select(Plan).order_by(desc(Plan.created_at))).scalars()
+    seen, out = set(), []
+    for plan in plans:
+        key = _as_utc(plan.start_time)
+        if key not in seen:
+            seen.add(key)
+            out.append(plan)
+    return sorted(out, key=lambda p: _as_utc(p.start_time), reverse=True)[:limit]
+
+
+def plan_forecast_issue(session: Session, plan: Plan) -> datetime | None:
+    """The forecast issue a plan was made on: the newest issued before it was made and before its
+    race started (an archived race's own issue, not today's); the newest of all if none was."""
+    by = min(_as_utc(plan.created_at), _as_utc(plan.start_time))
+    # A handful of issues are stored: compare in Python (SQLite keeps naive datetimes)
+    issues = [_as_utc(i) for i in session.execute(select(WeatherForecast.issued_at).distinct()).scalars()]
+    issued = max((i for i in issues if i <= by), default=None)
+    return _as_utc(issued) if issued is not None else latest_forecast_issue(session)
 
 
 def get_latest_telemetry(session: Session) -> TelemetryReading | None:
