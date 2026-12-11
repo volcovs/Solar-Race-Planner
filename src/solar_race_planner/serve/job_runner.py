@@ -86,13 +86,16 @@ def race_start(now: datetime | None = None) -> datetime:
     return start.astimezone(UTC)
 
 
-def plan_from_start(session_factory: SessionFactory, now: datetime | None = None) -> str:
-    """Plan the race from the start line at `race_start()` on the stored route and latest forecast.
+def plan_from_start(
+    session_factory: SessionFactory, now: datetime | None = None, start: datetime | None = None
+) -> str:
+    """Plan the race from the start line at `start` (default `race_start()`) on the stored route and
+    the forecasts valid then.
 
     Stored and run as a plan job, like POST /plan/run, so GET /plan and the job history show it.
     Returns the job id.
     """
-    request = PlanRunRequest(start_time=race_start(now))
+    request = PlanRunRequest(start_time=start or race_start(now))
     with session_factory() as session:
         job_id = access.create_job(session, kind="plan", request=request.model_dump(mode="json")).id
     run_plan_job(job_id, session_factory)

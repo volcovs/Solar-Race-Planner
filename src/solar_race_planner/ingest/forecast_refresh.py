@@ -56,6 +56,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = "ecmwf_ifs"
 RUN_START_HOURS = (0, 6, 12, 18)  # UTC
 RETRY = timedelta(minutes=30)
+ARCHIVE_AFTER = timedelta(days=30)  # an issue this much older than the newest is an archived race's
 KEEP_ISSUES = 8  # forecast issues kept in the database (2 days of 6-hourly runs); older ones are pruned
 POINTER = "latest.json"
 
@@ -139,9 +140,16 @@ def database_rows(forecast: pd.DataFrame, points: pd.DataFrame, issued: pd.Times
     ]
 
 
+def _utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
 def store(session: Session, rows: list[dict], keep_issues: int = KEEP_ISSUES) -> None:
     """Put the issue's rows in, replacing any rows of the same issue, in one transaction; then drop
-    all but the newest `keep_issues` issues. Storing the same issue twice never duplicates it."""
+    all but the newest `keep_issues` issues. Storing the same issue twice never duplicates it.
+
+    Issues more than ARCHIVE_AFTER older than the newest are archived races' forecasts
+    (`ingest.archived_forecast`), never pruned here."""
     issues_in = {row["issued_at"] for row in rows}
     try:
         if issues_in:
@@ -154,7 +162,9 @@ def store(session: Session, rows: list[dict], keep_issues: int = KEEP_ISSUES) ->
     issues = session.execute(
         select(WeatherForecast.issued_at).distinct().order_by(WeatherForecast.issued_at.desc())
     ).scalars()
-    old = list(issues)[keep_issues:]
+    issues = list(issues)
+    live = [i for i in issues if _utc(i) >= _utc(issues[0]) - ARCHIVE_AFTER] if issues else []
+    old = live[keep_issues:]
     if old:
         session.execute(delete(WeatherForecast).where(WeatherForecast.issued_at.in_(old)))
         session.commit()
@@ -316,7 +326,8 @@ def plan_if_due(result: Result, session_factory: Callable[[], Session]) -> str |
     try:
         if result.status != "new":
             with session_factory() as session:
-                if access.latest_plan_id(session) is not None:
+                plan = access.current_plan(session)
+                if plan is not None and not access.is_archived(plan):  # an archived race's plan isn't today's
                     return None
         job_id = plan_from_start(session_factory)
         with session_factory() as session:

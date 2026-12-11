@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from "react-router";
 import { AssistantWidget } from "../components/assistant/AssistantWidget";
 import { DataBanner } from "../components/DataBanner";
 import { InstallHint } from "../components/InstallHint";
+import { RacePicker } from "../components/RacePicker";
 import { SiteFooter } from "../components/SiteFooter";
 import { SolarCarMark } from "../components/SolarCarMark";
 import { StatusPill } from "../components/StatusPill";
@@ -34,6 +35,7 @@ export function AppLayout() {
         <div className="mx-auto flex h-14 max-w-[1440px] items-center gap-3 px-4 md:px-6">
           <Brand />
           <div className="ml-auto flex items-center gap-1.5">
+            <RacePicker />
             <StatusPill />
             <ThemeToggle />
           </div>

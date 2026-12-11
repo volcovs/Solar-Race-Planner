@@ -71,14 +71,15 @@ def numbers(plan: dict) -> dict[str, Any]:
 class StoredPlanSource:
     """Answers from the database: the latest plan and the forecast it was made on."""
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session, plan_id: str | None = None):
         self.session = session
+        self.plan_id = plan_id  # an archived race's plan (GET /plans); the current one when None
 
     def _plan(self) -> dict:
-        plan_id = access.latest_plan_id(self.session)
+        stored = access.select_plan(self.session, self.plan_id)
         plan = None
-        if plan_id is not None:
-            plan = views.latest_plan_response(self.session, plan_id, reference_car().battery.min_soc)
+        if stored is not None:
+            plan = views.latest_plan_response(self.session, stored.id, reference_car().battery.min_soc)
         if plan is None:
             raise ToolError(NO_PLAN)
         return plan
@@ -124,7 +125,8 @@ class StoredPlanSource:
 
     def _weather(self, plan: dict, i: int) -> dict[str, Any]:
         # The forecast at the plan's km and time, as GET /forecast gives it; nothing when none stored
-        issued = access.latest_forecast_issue(self.session)
+        stored = access.select_plan(self.session, self.plan_id)
+        issued = access.plan_forecast_issue(self.session, stored) if stored is not None else None
         if issued is None:
             return {}
         segments = access.get_route_segments(self.session)

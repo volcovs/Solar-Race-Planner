@@ -335,7 +335,8 @@ def test_planning_waits_for_a_new_forecast_unless_there_is_no_plan(sessions, mon
     assert plan_if_due(Result("failed"), sessions) is None  # no forecast at all: nothing to plan on
     assert plan_if_due(Result("unchanged", RUN), sessions) == "j"  # a forecast but no plan yet
     with sessions() as session:
-        plan = {"car_profile_hash": "x", "start_km": 0.0, "start_time": RUN, "status": "completed"}
+        tomorrow = datetime.now(UTC) + timedelta(days=1)  # the current race's plan (not an archived race's)
+        plan = {"car_profile_hash": "x", "start_km": 0.0, "start_time": tomorrow, "status": "completed"}
         access.save_plan(session, plan, [])
     assert plan_if_due(Result("unchanged", RUN), sessions) is None  # same forecast, plan exists
     assert plan_if_due(Result("new", RUN), sessions) == "j"

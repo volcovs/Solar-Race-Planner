@@ -66,7 +66,7 @@ def run_plan(
     ),
 )
 def replan(request: ReplanRequest, db: Session = Depends(get_db)) -> dict:
-    latest = access.get_latest_plan(db)  # its start is the race's: days are numbered from it
+    latest = access.select_plan(db, request.plan_id)  # its start is the race's: days are numbered from it
     race_start = latest.start_time if latest else None
     if race_start is not None and race_start.tzinfo is None:  # SQLite drops the zone; stored times are UTC
         race_start = race_start.replace(tzinfo=UTC)
@@ -95,7 +95,7 @@ def replan(request: ReplanRequest, db: Session = Depends(get_db)) -> dict:
     ),
 )
 def compare_scenarios(request: ScenarioRequest, db: Session = Depends(get_db)) -> dict:
-    latest = access.get_latest_plan(db)
+    latest = access.select_plan(db, request.plan_id)
     start_km = request.start_km if request.start_km is not None else (latest.start_km if latest else 0.0)
     start_time = request.start_time or (latest.start_time if latest else None) or next_race_morning()
     if start_time.tzinfo is None:  # SQLite drops the zone; stored times are UTC

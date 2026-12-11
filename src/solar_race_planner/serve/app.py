@@ -113,6 +113,9 @@ app.include_router(jobs.router)
 
 class AssistantQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=500)
+    plan_id: str | None = Field(
+        default=None, description="Answer about this plan (GET /plans); the current one if omitted"
+    )
 
 
 # Each live question is a Gemini call (limited on the free tier): cap them, and answer from the
@@ -129,5 +132,5 @@ def assistant(body: AssistantQuestion, request: Request, db: Session = Depends(g
     if live_configured():
         refused = limiter.check(request.client.host if request.client else "unknown")
         if refused:
-            return asdict(offline(body.question, StoredPlanSource(db), refused))
-    return asdict(ask(body.question, StoredPlanSource(db)))
+            return asdict(offline(body.question, StoredPlanSource(db, body.plan_id), refused))
+    return asdict(ask(body.question, StoredPlanSource(db, body.plan_id)))
