@@ -1,13 +1,8 @@
 # Solar Race Planner
 
-A **race strategy app for solar cars**. It tells the team **how fast to drive, kilometre by
-kilometre**, so the car crosses the route as quickly as possible **without running out of
-battery**, using only **free weather forecasts and open satellite and map data**. When the
-weather or the car's state changes during the race, it **re-plans in seconds**.
+We're building a **race strategy app for solar cars**. It tells the team how fast to drive, kilometre by kilometre, so the car crosses Australia as quickly as possible without running out of battery, using only free weather forecasts and open satellite/map data. When the weather changes during the race, it re-plans in seconds.
 
-The showcase is the **Bridgestone World Solar Challenge (BWSC)**: about 3,000 km from Darwin to
-Adelaide through the outback. Nothing is tied to one team or car: the car is a profile you edit
-in the app, and the race is a config file.
+The showcase is the **Bridgestone World Solar Challenge (BWSC)**: about 3,000 km from Darwin to Adelaide through the outback, run since 1987.
 
 ## What it does
 
