@@ -80,7 +80,7 @@ later, so at 02/08/14/20 UTC), retrying every 30 min while there is no signal or
   (each run writes its parquet copy under `data/forecasts/live/`, which a cron container discards).
 
 Run the job once by hand after creating it (or after resetting the database): it loads the route, the
-forecast (about 10 minutes, Open-Meteo is rate-limited) and the first plan, after which the web app shows it.
+forecast (about 3 minutes) and the first plan, after which the web app shows it.
 
 
 ---

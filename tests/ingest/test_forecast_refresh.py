@@ -19,6 +19,7 @@ from solar_race_planner.ingest.forecast_refresh import (
     POINTER,
     Result,
     database_rows,
+    ensemble_points,
     ensure_route,
     issued_at,
     main,
@@ -26,6 +27,7 @@ from solar_race_planner.ingest.forecast_refresh import (
     plan_if_due,
     read_pointer,
     refresh,
+    spread_quantiles,
 )
 from solar_race_planner.serve.app import app
 from solar_race_planner.storage import access
@@ -372,3 +374,24 @@ def test_a_new_database_gets_the_route_from_the_committed_segments(tmp_path, ses
     assert ensure_route(sessions, segments) == 0  # already there: nothing loaded again
     with sessions() as session:
         assert len(access.get_route_segments(session)) == 20
+
+
+def test_the_ensemble_is_fetched_at_every_other_regular_point_and_every_named_one():
+    points = pd.DataFrame(
+        {
+            "point_id": [f"p{i}" for i in range(7)],
+            "km": [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0],
+            "kind": ["start", "regular", "regular", "town", "regular", "regular", "finish"],
+        }
+    )
+    assert ensemble_points(points).point_id.tolist() == ["p0", "p1", "p3", "p4", "p6"]
+
+
+def test_each_point_gets_the_quantiles_of_the_nearest_fetched_point():
+    points = pd.DataFrame({"point_id": ["a", "b", "c"], "km": [0.0, 14.0, 30.0]})
+    fetched = points.iloc[[0, 2]]
+    quantiles = pd.DataFrame(
+        {"point_id": ["a", "c"], "time_utc": [RUN, RUN], "model": ["ens", "ens"], "ghi_p10": [100.0, 300.0]}
+    )
+    spread = spread_quantiles(quantiles, points, fetched).set_index("point_id").ghi_p10
+    assert spread.to_dict() == {"a": 100.0, "b": 100.0, "c": 300.0}  # b is 14 km from a, 16 from c
