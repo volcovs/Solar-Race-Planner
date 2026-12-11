@@ -82,15 +82,23 @@ def insert_route_segments(session: Session, segments: list[dict]) -> int:
     return len(rows)
 
 
+def _columns(model, *leave_out: str) -> list:
+    return [column for column in model.__table__.c if column.name not in leave_out]
+
+
 def get_route_segments(
     session: Session, start_km: float = 0.0, end_km: float | None = None
 ) -> Sequence[RouteSegment]:
-    """Retrieve route segments ordered by km."""
-    stmt = select(RouteSegment).where(RouteSegment.km >= start_km)
+    """Route segments ordered by km, read-only: rows with RouteSegment's columns as attributes.
+
+    Plain rows, not ORM objects, and without the geometry: the whole route is 30,000 segments,
+    which as ORM objects took about 60 MB of a small API container's memory per request.
+    """
+    stmt = select(*_columns(RouteSegment, "geom")).where(RouteSegment.km >= start_km)
     if end_km is not None:
         stmt = stmt.where(RouteSegment.km <= end_km)
     stmt = stmt.order_by(RouteSegment.km.asc())
-    return session.execute(stmt).scalars().all()
+    return session.execute(stmt).all()
 
 
 def insert_weather_forecasts(session: Session, forecasts: list[dict]) -> int:
@@ -145,11 +153,11 @@ def get_forecasts(
 def get_forecasts_between(session: Session, start: datetime, end: datetime) -> Sequence[WeatherForecast]:
     """All forecast points valid between `start` and `end` (UTC), for planning over that window."""
     stmt = (
-        select(WeatherForecast)
+        select(*_columns(WeatherForecast))
         .where(WeatherForecast.valid_time >= _as_utc(start), WeatherForecast.valid_time <= _as_utc(end))
         .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
     )
-    return session.execute(stmt).scalars().all()
+    return session.execute(stmt).all()  # read-only rows, as in get_route_segments
 
 
 def save_plan(session: Session, plan_data: dict, segments_data: list[dict]) -> Plan:
@@ -348,11 +356,11 @@ def get_forecasts_issued_at(session: Session, issued_at: datetime) -> Sequence[W
     # SQLite keeps naive datetimes: match both spellings of the same instant.
     utc = _as_utc(issued_at)
     stmt = (
-        select(WeatherForecast)
+        select(*_columns(WeatherForecast))
         .where(WeatherForecast.issued_at.in_([utc, utc.replace(tzinfo=None)]))
         .order_by(WeatherForecast.km.asc(), WeatherForecast.valid_time.asc())
     )
-    return session.execute(stmt).scalars().all()
+    return session.execute(stmt).all()  # read-only rows, as in get_route_segments
 
 
 def get_plan_segments(session: Session, plan_id: str) -> Sequence[PlanSegment]:
