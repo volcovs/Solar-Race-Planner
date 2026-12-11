@@ -34,10 +34,11 @@ export function StatusPill({ intervalMs = 60_000 }: { intervalMs?: number }) {
   return (
     <span
       role="status"
-      className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface px-3 text-sm text-ink-muted"
+      className="inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface px-3 text-sm text-ink-muted max-sm:px-2.5"
     >
       <span className={`size-2 rounded-full ${DOT[status.state]}`} aria-hidden />
-      <span className="tabular-nums">{text}</span>
+      {/* On phones the dot alone: the header also holds the race picker. */}
+      <span className="tabular-nums max-sm:sr-only">{text}</span>
     </span>
   );
 }

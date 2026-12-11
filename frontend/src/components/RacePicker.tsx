@@ -41,12 +41,13 @@ export function RacePicker({ reload = () => window.location.reload() }: { reload
           chooseRace(past.find((r) => r.plan_id === e.target.value) ?? null);
           reload();
         }}
+        title="Race: today's on the live forecast, or a past race on the forecasts issued for it"
         className="max-w-48 bg-transparent text-ink focus:outline-none"
       >
-        <option value="">{current ? `${raceDate(current)} · live forecast` : "Current race"}</option>
+        <option value="">{current ? `${raceDate(current)} · live` : "Current race"}</option>
         {past.map((race) => (
           <option key={race.plan_id} value={race.plan_id}>
-            {raceDate(race)} · past race
+            {raceDate(race)} · past
           </option>
         ))}
       </select>

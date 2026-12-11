@@ -22,8 +22,8 @@ describe("RacePicker", () => {
 
     const picker = await screen.findByRole("combobox", { name: "Race" });
     expect([...(picker as HTMLSelectElement).options].map((o) => o.text)).toEqual([
-      "14 Dec 2026 · live forecast",
-      "24 Aug 2025 · past race",
+      "14 Dec 2026 · live",
+      "24 Aug 2025 · past",
     ]);
     expect(picker).toHaveValue("");
   });
