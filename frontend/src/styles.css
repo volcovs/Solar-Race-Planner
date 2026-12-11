@@ -123,3 +123,14 @@
 [data-theme="dark"] .maplibregl-ctrl-attrib-button {
   filter: invert(1);
 }
+/* MapLibre's link colour and white zoom buttons outrank the rules above, which suits the light
+   theme; in the dark one they put near-black text and a white box on the dark map. */
+[data-theme="dark"] .maplibregl-map .maplibregl-ctrl-attrib a {
+  color: var(--ink);
+}
+[data-theme="dark"] .maplibregl-map .maplibregl-ctrl-group {
+  background: var(--surface);
+}
+[data-theme="dark"] .maplibregl-map .maplibregl-ctrl-group button + button {
+  border-top-color: var(--line);
+}
