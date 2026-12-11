@@ -118,7 +118,23 @@ const GAP_PX = 22; // between panels, for their titles
 const BOTTOM_PX = 26; // km labels
 const LEFT_PX = 52;
 const RIGHT_PX = 16;
-const MIN_PX_PER_STOP_NAME = 90;
+const NAME_PX_PER_CHAR = 6.2; // 11 px Inter, about
+const NAME_GAP_PX = 10;
+
+/** Which stop names fit, left to right: a name is shown when it clears the last one shown (names are
+ * centred on their stop), so towns close together don't print over each other. */
+export function namesThatFit(stops: { km: number; name: string }[], pxPerKm: number): boolean[] {
+  let lastX = -Infinity;
+  let lastHalf = 0;
+  return stops.map(({ km, name }) => {
+    const x = km * pxPerKm;
+    const half = (name.length * NAME_PX_PER_CHAR) / 2;
+    if (x - lastX < lastHalf + half + NAME_GAP_PX) return false;
+    lastX = x;
+    lastHalf = half;
+    return true;
+  });
+}
 
 const PANELS = [
   { title: "Battery %", weight: 2 },
@@ -149,7 +165,8 @@ function buildOption(
   };
   const font = { fontFamily: "Inter Variable, system-ui, sans-serif", fontSize: 11, color: c.muted };
   const controlStops = stops.filter((s) => s.kind === "control_stop");
-  const nameStops = (width - LEFT_PX - RIGHT_PX) / Math.max(1, controlStops.length) >= MIN_PX_PER_STOP_NAME;
+  const stopNames = controlStops.map((s) => ({ km: s.km, name: placeName(s.name) }));
+  const named = namesThatFit(stopNames, (width - LEFT_PX - RIGHT_PX) / Math.max(1, plan.km[plan.km.length - 1]));
 
   const totalWeight = PANELS.reduce((sum, p) => sum + p.weight, 0);
   const free = Math.max(0, height - TOP_PX - BOTTOM_PX - GAP_PX * (PANELS.length - 1));
@@ -200,8 +217,8 @@ function buildOption(
       silent: true,
       symbol: "none",
       lineStyle: { color: c.muted, type: "dotted", width: 1 },
-      label: { show: top && nameStops, position: "end", formatter: "{b}", ...font, color: c.ink },
-      data: controlStops.map((s) => ({ xAxis: s.km, name: placeName(s.name) })),
+      label: { show: top, position: "end", formatter: "{b}", ...font, color: c.ink },
+      data: stopNames.map((s, i) => ({ xAxis: s.km, name: s.name, label: { show: top && named[i] } })),
     },
   });
 

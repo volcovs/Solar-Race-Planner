@@ -17,8 +17,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-function openWhatIf() {
-  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/what-if"] })} />);
+function openWhatIf(path = "/what-if") {
+  render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);
 }
 const scenario = (name: string) => screen.getByRole("region", { name: `Scenario ${name}` });
 const button = (name: string) => screen.getByRole("button", { name });
@@ -35,6 +35,15 @@ describe("WhatIfPage", () => {
     await within(scenario("B")).findByText("Finish", {}, { timeout: 5000 });
     expect(within(scenario("A")).getByText("The others are compared with this one.")).toBeInTheDocument();
     expect(within(scenario("B")).getAllByText(/no change|pts|min|km\/h/).length).toBeGreaterThan(0);
+  });
+
+  it("from the Overview's cloudy-day link, runs the plan against one made for the pessimistic forecast", async () => {
+    openWhatIf("/what-if?weather=p10");
+    expect(within(scenario("B")).getByRole("radio", { name: /P10/ })).toBeChecked();
+    expect(within(scenario("B")).getByRole("radio", { name: "Planned" })).toBeChecked();
+
+    expect(await screen.findByText("Running 2 scenarios…")).toBeInTheDocument();
+    await within(scenario("B")).findByText("Finish", {}, { timeout: 5000 });
   });
 
   it("needs signal to run", () => {
