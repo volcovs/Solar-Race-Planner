@@ -1,1 +1,1 @@
-"""Plain-language plan explainer (AI-05)."""
+"""Plain-language plan explainer."""

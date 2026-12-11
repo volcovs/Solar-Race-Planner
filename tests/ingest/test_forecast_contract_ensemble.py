@@ -1,4 +1,4 @@
-"""WX-04: the ensemble quantile columns (contract v3) pass, and break, the forecast validator."""
+"""the ensemble quantile columns (contract v3) pass, and break, the forecast validator."""
 
 from pathlib import Path
 

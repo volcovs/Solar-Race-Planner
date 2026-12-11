@@ -1,4 +1,4 @@
-"""Speed limit and town flag per segment (DAT-06), the optimiser's upper bound on speed.
+"""Speed limit and town flag per segment, the optimiser's upper bound on speed.
 
 1. Every step of the route line is a step of an OpenStreetMap way, so its `maxspeed` tag is
    looked up by the step's two end points (in the direction of travel, so `maxspeed:forward` and

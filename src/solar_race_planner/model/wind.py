@@ -1,4 +1,4 @@
-# Wind at the car (MOD-03)
+# Wind at the car
 # The forecast gives wind at 10 m; the car feels it at about 1 m.
 # Scale the speed with the log wind profile, then split it into headwind and crosswind along the route.
 #
@@ -11,8 +11,8 @@
 # Where the inputs come from:
 #   speed_10m_ms  <- forecast, column wind_speed_10m     (ingest/open_meteo.py)
 #   wind_from_deg <- forecast, column wind_direction_10m (ingest/open_meteo.py)
-#   heading_deg   <- segments.parquet, column heading_deg (DAT-02, ingest/segments.py)
-#   z0_m          <- roughness per segment (DAT-05, ingest/roughness.py)
+#   heading_deg   <- segments.parquet, column heading_deg (ingest/segments.py)
+#   z0_m          <- roughness per segment (ingest/roughness.py)
 #   height_m      <- car height; default below, later from the car profile
 
 import math
@@ -91,7 +91,7 @@ def wind_at_height(speed_10m_ms: ArrayLike, z0_m: ArrayLike, height_m: float = C
     # z0 above half the height (forest, towns) is capped, so the result stays positive.
     #
     # speed_10m_ms: from the forecast (wind_speed_10m), m/s
-    # z0_m:         from DAT-05, m
+    # z0_m:         from the land-cover roughness, m
     if height_m <= 0:
         raise ValueError(f"height_m must be positive, got {height_m}")
     speed = np.asarray(speed_10m_ms, dtype=float)
@@ -111,7 +111,7 @@ def headwind_crosswind(
     #
     # speed_ms:      wind at car height (from wind_at_height), m/s
     # wind_from_deg: from the forecast (wind_direction_10m), degrees
-    # heading_deg:   from segments.parquet (DAT-02), degrees
+    # heading_deg:   from segments.parquet, degrees
     angle = np.radians(np.asarray(wind_from_deg, dtype=float) - np.asarray(heading_deg, dtype=float))
     speed = np.asarray(speed_ms, dtype=float)
     return speed * np.cos(angle), speed * np.sin(angle)
@@ -120,8 +120,8 @@ def headwind_crosswind(
 def car_wind(
     speed_10m_ms: ArrayLike,  # forecast: wind_speed_10m
     wind_from_deg: ArrayLike,  # forecast: wind_direction_10m
-    z0_m: ArrayLike,  # DAT-05: roughness per segment
-    heading_deg: ArrayLike,  # DAT-02: segments.parquet heading_deg
+    z0_m: ArrayLike,  # roughness per segment
+    heading_deg: ArrayLike,  # segments.parquet heading_deg
     height_m: float = CAR_HEIGHT_M,
 ) -> tuple[np.ndarray, np.ndarray]:
     # Forecast wind at 10 m + z0 + heading -> (headwind, crosswind) at car height, m/s.

@@ -13,8 +13,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 from sqlalchemy.orm import Session
 
-from solar_race_planner.assistant.sample import Scenario
-from solar_race_planner.assistant.tools import ToolError
+from solar_race_planner.assistant.tools import Scenario, ToolError
 from solar_race_planner.model.plan_bridge import clear_sky_w_m2
 from solar_race_planner.model.planner import (
     TIMEZONE,

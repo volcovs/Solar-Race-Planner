@@ -57,7 +57,7 @@ def test_reference_profile_loads():
     assert 0 < reference.battery.min_soc < 1
 
 
-# ---------------------------------------------------------------- the ticket's two cases
+# ---------------------------------------------------------------- two reference cases
 
 
 def test_flat_calm_no_sun_matches_the_hand_calculation(car):

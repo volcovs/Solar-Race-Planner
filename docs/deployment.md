@@ -58,10 +58,10 @@ When changes are merged into `main`:
 
 ---
 
-## 4. Forecast refresh (WX-07)
+## 4. Forecast refresh
 
 `python -m solar_race_planner.ingest.forecast_refresh` fetches the forecast along the route (ECMWF IFS
-with its ensemble's P10/P50/P90), validates it (WX-08), writes `data/forecasts/live/forecast_<issue>.parquet`,
+with its ensemble's P10/P50/P90), validates it, writes `data/forecasts/live/forecast_<issue>.parquet`,
 stores it in `weather_forecasts` and only then moves `data/forecasts/live/latest.json`. A failed or
 invalid fetch changes nothing, so the API keeps serving the last good forecast; `GET /forecast/status`
 says how old it is. It needs `data/route/forecast_points.parquet` and `segments.parquet` (under
@@ -102,7 +102,7 @@ one-off job with the command `python -m solar_race_planner.ingest.archived_forec
 
 ---
 
-## 5. Plan explainer (AI-05): secrets
+## 5. Plan explainer: secrets
 
 | Variable | Service | What |
 |---|---|---|

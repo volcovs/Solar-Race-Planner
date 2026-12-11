@@ -14,7 +14,7 @@ from solar_race_planner.model.wind import (
 
 
 def test_wind_from_south_is_a_headwind_for_a_car_driving_south():
-    # The case the ticket asks for: "from 180" blows towards the north.
+    # "From 180" blows towards the north.
     head, cross = headwind_crosswind(10.0, wind_from_deg=180.0, heading_deg=180.0)
     assert head == pytest.approx(10.0)
     assert cross == pytest.approx(0.0, abs=1e-9)

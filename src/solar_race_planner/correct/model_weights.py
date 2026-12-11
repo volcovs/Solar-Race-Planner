@@ -1,10 +1,10 @@
-"""Per-lead weights for several weather models' daily GHI (AI-04, a stretch goal).
+"""Per-lead weights for several weather models' daily GHI (a stretch goal).
 
 For each lead day, non-negative weights summing to 1 mix the models' daily forecast totals at
 the BoM stations (constrained least squares). They only mix, never rescale: correcting a common
-bias is the bias model's job (AI-02). The mix is kept only if it beats the best single model.
+bias is the bias model's job. The mix is kept only if it beats the best single model.
 
-Days are split as for AI-02: the locked days and the day either side are never used; the rest
+Days are split as for the bias correction: the locked days and the day either side are never used; the rest
 are scored by cross-validation over contiguous blocks of days, where each block's weights and
 best single model are chosen without it or its neighbours. ACCESS-G is not in the mix: Open-Meteo
 keeps no previous runs for it.
@@ -130,7 +130,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--model-dir", type=Path, default=Path("data/models"))
     parser.add_argument("--eval-dir", type=Path, default=Path("data/evaluation"))
     parser.add_argument(
-        "--open-locked", action="store_true", help="score the locked days (QA-07: once, week 5)"
+        "--open-locked", action="store_true", help="score the locked days (once, for the final test)"
     )
     args = parser.parse_args(argv)
 

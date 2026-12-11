@@ -1,19 +1,19 @@
-# Constant-speed simulator (MOD-04, walking skeleton)
+# Constant-speed simulator (walking skeleton)
 # Drive a list of segments at one constant speed and follow the battery segment by segment:
 # time, energy out (drivetrain), energy in (sun) and state of charge (SoC) after each segment.
 # Stops where the SoC would fall below the car's min_soc and reports that km.
 #
 # Where the inputs come from:
 #   car                     <- car profile (configs/car.reference.yaml, model/car.py)
-#   segments.length_m       <- segments.parquet: (km_end - km_start) * 1000 (DAT-02)
-#   segments.grade          <- rise / run, + uphill (DEM ticket, not built yet: 0 until then)
-#   segments.headwind_ms    <- wind at the car, + against it (MOD-03, model/wind.py)
+#   segments.length_m       <- segments.parquet: (km_end - km_start) * 1000
+#   segments.grade          <- rise / run, + uphill (segments.parquet grade_pct / 100)
+#   segments.headwind_ms    <- wind at the car, + against it (model/wind.py)
 #   ghi_w_m2, temp_c        <- forecast; one value for the whole run in this first version
 #                              (ghi = global horizontal irradiance: how strong the sun is, W/m^2;
 #                              temp_c = air temperature)
 #
 # No clock yet, so no sun position: the GHI is taken as the irradiance on the flat array, which is
-# what a flat array gets. The energy of every segment comes from model.py (MOD-02) in one call;
+# what a flat array gets. The energy of every segment comes from model.py in one call;
 # this file only follows the SoC.
 
 from dataclasses import dataclass

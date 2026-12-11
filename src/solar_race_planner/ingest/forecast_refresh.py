@@ -1,14 +1,14 @@
-"""Forecast refresh after each model run, and the last good forecast kept for offline use (WX-07).
+"""Forecast refresh after each model run, and the last good forecast kept for offline use.
 
 In the outback there is little signal: the app must always have the last good forecast and say how
 old it is. Each refresh:
 
 1. fetches the forecast along the route (one deterministic model, default ECMWF IFS, with the
    P10/P50/P90 bands of its ensemble: `OpenMeteoClient.fetch_forecast_with_quantiles`);
-2. validates it against the forecast file contract (WX-08) and stops on any error;
+2. validates it against the forecast file contract and stops on any error;
 3. writes it as a new `forecast_<issue_time>.parquet` (`write_forecast`: a temporary file renamed
    only once complete);
-4. stores it in the database (BE-02, `weather_forecasts`), all rows in one transaction, which the
+4. stores it in the database (`weather_forecasts`), all rows in one transaction, which the
    API and the planner read (`/forecast`, `/forecast/status`);
 5. only then moves the `latest.json` pointer to the new file.
 

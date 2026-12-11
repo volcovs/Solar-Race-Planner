@@ -1,4 +1,4 @@
-// Draft shapes of GET /plan and GET /forecast (BE-04); see docs/data-contracts.md.
+// Shapes of GET /plan and GET /forecast; see docs/data-contracts.md.
 // One array per quantity, all the same length and ordered by km.
 
 /** GET /plan: the latest race plan. */
@@ -33,7 +33,7 @@ export interface Scenario {
   strategy: "planned" | "constant"; // constant: the planned average speed, held all race
 }
 
-/** GET /forecast: the weather along the route at the planned arrival times (WX-06). */
+/** GET /forecast: the weather along the route at the planned arrival times. */
 export interface ForecastResponse {
   model: string;
   issue_time_utc: string;

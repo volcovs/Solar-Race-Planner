@@ -1,4 +1,4 @@
-"""Live nowcast: the car's measured sunlight blended into the next two hours (AI-03).
+"""Live nowcast: the car's measured sunlight blended into the next two hours.
 
 Clearness is measured array power ÷ modelled clear-sky array power, as a 15-minute rolling median
 (so short dips from shading do not drag it down), only while driving with the sun above 10°. For a
@@ -78,7 +78,7 @@ def nowcast_table(
     issue_every: str = "15min",
     leads: Sequence[int] = LEADS_MIN,
 ) -> pd.DataFrame:
-    """The AI-01 baseline table for leads up to 2 h, plus the clearness known at each issue time."""
+    """The baseline table for leads up to 2 h, plus the clearness known at each issue time."""
     table = baseline_table(telemetry, segments, car, forecast, issue_every=issue_every, leads=leads)
     tel = telemetry.assign(time_utc=pd.to_datetime(telemetry.time_utc, utc=True)).set_index("time_utc")
     tel = tel.sort_index()
@@ -132,14 +132,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--model-dir", type=Path, default=Path("data/models"))
     parser.add_argument("--eval-dir", type=Path, default=Path("data/evaluation"))
     parser.add_argument(
-        "--open-locked", action="store_true", help="score the locked days (QA-07: once, week 5)"
+        "--open-locked", action="store_true", help="score the locked days (once, for the final test)"
     )
     args = parser.parse_args(argv)
     if not args.telemetry.exists():
-        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first (DAT-08)")
+        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first")
     forecast = read_forecasts(args.forecasts, args.model)
     if forecast is None:
-        raise SystemExit(f"No forecasts in {args.forecasts}: fetch the historical forecasts first (WX-05)")
+        raise SystemExit(f"No forecasts in {args.forecasts}: fetch the historical forecasts first")
 
     reference = yaml.safe_load(args.config.read_text())["reference_race"]
     table = nowcast_table(

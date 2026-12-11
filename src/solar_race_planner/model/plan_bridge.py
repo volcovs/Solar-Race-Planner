@@ -1,6 +1,6 @@
-# Bridge between the backend's planner and the MOD modules (MOD-10)
-# The API plans with the speed optimiser (MOD-06) in its arrival-time loop (MOD-07) and gets its SoC
-# band from the risk check (MOD-08). Those read a segments table, MOD-05 race rules and a WX-06
+# Bridge between the backend's planner and the MOD modules
+# The API plans with the speed optimiser in its arrival-time loop and gets its SoC
+# band from the risk check. Those read a segments table, race rules and an `interpolate`
 # weather; the backend stores the route (route_segments), the forecast (weather_forecasts) and the
 # race config. This turns one into the other, and the optimiser's plan back into the series the API
 # answers with.
@@ -9,10 +9,11 @@
 #   route_segments(route, rules, start_km): the route cut at every km point and at each control stop
 #       and clock border ahead (so the optimiser stops exactly there), from where the car is;
 #   race_rules_for(config, route): the race config's rules with the route's own stops and finish;
-#   forecast_table(rows): stored forecast rows as a WX-06 forecast table, the latest issue winning;
+#   forecast_table(rows): stored forecast rows as a forecast table for `interpolate`, the latest
+#       issue winning;
 #   band_forecasts(forecast, headings): the P50 day (the forecast), and the P10 and P90 days
-#       (MOD-08's quantile forecast; 80 % / 110 % of the forecast when it has no ensemble at all, as
-#       the backend assumed before);
+#       (the risk check's quantile forecast; 80 % / 110 % of the forecast when it has no ensemble
+#       at all, as the backend assumed before);
 #   band_weathers(rows, route, segments, shift_h): the three days as weather for the optimiser, with
 #       ClearSky where there is no forecast, FillWithClearSky where it does not reach (its time
 #       range) and ShiftedClouds for clouds earlier or later than forecast (what-ifs).
@@ -98,7 +99,7 @@ def route_segments(route, rules: RaceRules, start_km: float = 0.0) -> pd.DataFra
 
 
 def race_rules_for(config: dict, route) -> RaceRules:
-    # MOD-05's rules from the race config, with the route's own control stops (on its km, once each,
+    # The race rules from the race config, with the route's own control stops (on its km, once each,
     # between the start and the end) and its end as the finish: the km the segments are on
     stops, seen = [], set()
     for name, km in sorted(route.stops, key=lambda stop: stop[1]):
@@ -112,9 +113,9 @@ def race_rules_for(config: dict, route) -> RaceRules:
 
 
 def forecast_table(rows: Sequence) -> tuple[pd.DataFrame, pd.DataFrame]:
-    # Stored forecast rows (anything with the weather_forecasts columns) as a WX-06 forecast table and
-    # its points table. One point per km; for the same km and time the latest issue wins. The step is
-    # the most common gap between times.
+    # Stored forecast rows (anything with the weather_forecasts columns) as a forecast table for
+    # `interpolate` and its points table. One point per km; for the same km and time the latest issue
+    # wins. The step is the most common gap between times.
     latest: dict[tuple[float, datetime], object] = {}
     for f in rows:
         key = (round(float(f.km), 3), _utc(f.valid_time))
@@ -163,7 +164,7 @@ def band_forecasts(
     forecast: pd.DataFrame, headings: Mapping[str, float]
 ) -> tuple[dict[str, pd.DataFrame], bool]:
     # The P10, P50 and P90 days as forecast tables, and whether the band was assumed (no ensemble).
-    # headings: travel direction per point_id, which MOD-08's headwind quantiles are measured along.
+    # headings: travel direction per point_id, which the risk check's headwind quantiles are measured along.
     if forecast.reindex(columns=["ghi_p10", "ghi_p90"]).isna().all(axis=None):
         return {"p10": _sun_times(forecast, ASSUMED_BAND["p10"]), "p50": forecast,
                 "p90": _sun_times(forecast, ASSUMED_BAND["p90"])}, True  # fmt: skip
@@ -173,7 +174,7 @@ def band_forecasts(
 
 def band_weathers(rows: Sequence, route, segments: pd.DataFrame, shift_h: float = 0.0) -> tuple[dict, bool]:
     # The P10, P50 and P90 weather for the optimiser and the check, and whether the band was assumed.
-    # No forecast rows: a clear sky (CLEAR_SKY_BAND shares of it). Else the stored forecast (WX-06),
+    # No forecast rows: a clear sky (CLEAR_SKY_BAND shares of it). Else the stored forecast,
     # a clear sky where it does not reach, and the clouds moved by shift_h hours.
     if not rows:
         return {b: ClearSky(segments, CLEAR_SKY_BAND[b]) for b in BANDS}, False
@@ -228,7 +229,7 @@ class ClearSky:
 
 
 class FillWithClearSky:
-    # The forecast, and a clear sky as above where it does not reach: the rows WX-06 marks
+    # The forecast, and a clear sky as above where it does not reach: the rows `interpolate` marks
     # `extrapolated` (before its first or after its last time), which it would otherwise hold.
     def __init__(
         self, weather, segments: pd.DataFrame, factor: float, clear_sky: ClearSkyCurve = clear_sky_w_m2

@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- One or two sentences. Link the ticket: e.g. "Closes DAT-05". -->
+<!-- One or two sentences. Link the issue it closes, if any. -->
 
 ## How I tested it
 

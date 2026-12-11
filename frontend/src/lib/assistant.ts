@@ -10,7 +10,7 @@ export interface AssistantReply {
   answer: string;
   mode: "live" | "offline";
   grounded: boolean; // every number in the answer came from a tool or the question
-  sample: boolean; // built on the API's sample plan
+  sample: boolean; // built on a labelled sample plan (tests), not a stored one
   tool_calls: ToolCall[];
   note: string | null; // why it is offline, or why an answer was withheld
 }

@@ -1,7 +1,7 @@
-"""Past forecasts at the BoM stations, from the Open-Meteo Previous Runs API (AI-02).
+"""Past forecasts at the BoM stations, from the Open-Meteo Previous Runs API.
 
 For each hour, `previous_dayN` is the value from the run made N days earlier, so the lead time is
-real, not stitched from the first hours of each run. Training data for the bias model (AI-02).
+real, not stitched from the first hours of each run. Training data for the bias model.
 
 Run (reads the race config and data/stations/stations.parquet; writes
 data/forecasts/stations/previous_runs.parquet):

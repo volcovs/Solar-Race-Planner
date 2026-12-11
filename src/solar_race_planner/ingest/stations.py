@@ -1,4 +1,4 @@
-"""Solar exposure at Bureau of Meteorology stations along the route (DAT-10): an independent
+"""Solar exposure at Bureau of Meteorology stations along the route: an independent
 check on the forecast's irradiance and training data for the bias model.
 
 1. BoM's list of stations with daily global solar exposure is downloaded (and cached).

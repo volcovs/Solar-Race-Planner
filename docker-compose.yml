@@ -20,7 +20,7 @@ services:
     depends_on: [db]
 
   forecast:
-    # Refreshes the forecast after every model run and keeps the last good one (WX-07).
+    # Refreshes the forecast after every model run and keeps the last good one.
     build: .
     command: python -m solar_race_planner.ingest.forecast_refresh --loop
     environment:

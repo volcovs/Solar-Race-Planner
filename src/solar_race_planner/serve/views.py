@@ -1,4 +1,4 @@
-"""What the web app reads: the route as GeoJSON, the latest plan and the forecast along it (SCRUM-39).
+"""What the web app reads: the route as GeoJSON, the latest plan and the forecast along it.
 
 Shapes are in docs/data-contracts.md and frontend/src/lib/{plan,route}.ts. Everything here is
 built from the database through storage.access and returned as plain JSON-safe dicts; the

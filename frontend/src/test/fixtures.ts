@@ -1,6 +1,6 @@
 import type { RouteFile } from "../lib/route";
 
-/** A tiny route file in the format DAT-01 exports: ~333 km along the equator, three stops. */
+/** A tiny route file in the route export's format: ~333 km along the equator, three stops. */
 export const ROUTE_FILE: RouteFile = {
   type: "FeatureCollection",
   features: [

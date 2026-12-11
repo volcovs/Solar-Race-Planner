@@ -4,12 +4,12 @@ What each learned model predicts, what it was trained on, how wrong it is, where
 to switch it off. Numbers come from the files in `data/evaluation/` and `data/models/` written by
 each model's command (see [development.md](development.md#train-and-score-the-models-optional)).
 
-| Model | Ticket | Predicts | Helps? (cross-validated) | Locked days | Used by the planner |
-|---|---|---|---|---|---|
-| [Daily GHI bias correction](#daily-ghi-bias-correction-ai-02) | AI-02 | Tomorrow's to 3 days' daily solar exposure | Yes: 24–26 % lower error than the raw forecast | Not opened yet | No |
-| [Live nowcast blend](#live-nowcast-blend-ai-03) | AI-03 | Array power for the next 2 h | Yes for the first hour (38 % at 15 min, 12 % at 1 h); nothing after 90 min | Not opened yet | No |
-| [Multi-model weights](#multi-model-weights-ai-04) | AI-04 | Daily solar exposure from a mix of weather models | Yes: 9–16 % lower error than the best single model | Not opened yet | No |
-| [Plan explainer](#plan-explainer-ai-05) | AI-05 | Plain-language answers about the plan, from its numbers | 5 of 5 test questions answered from tool numbers only (one run, 2026-11-30) | n/a | Sample plan only |
+| Model | Predicts | Helps? (cross-validated) | Locked days | Used by the planner |
+|---|---|---|---|---|
+| [Daily GHI bias correction](#daily-ghi-bias-correction) | Tomorrow's to 3 days' daily solar exposure | Yes: 24–26 % lower error than the raw forecast | Not opened yet | No |
+| [Live nowcast blend](#live-nowcast-blend) | Array power for the next 2 h | Yes for the first hour (38 % at 15 min, 12 % at 1 h); nothing after 90 min | Not opened yet | No |
+| [Multi-model weights](#multi-model-weights) | Daily solar exposure from a mix of weather models | Yes: 9–16 % lower error than the best single model | Not opened yet | No |
+| [Plan explainer](#plan-explainer) | Plain-language answers about the plan, from its numbers | 5 of 5 test questions answered from tool numbers only (one run, 2026-11-30) | n/a | Sample plan only |
 
 ## How the models are judged
 
@@ -21,11 +21,11 @@ each model's command (see [development.md](development.md#train-and-score-the-mo
   only, which can be optimistic.
 - **Skill** = 1 − RMSE(model) ÷ RMSE(reference): 0 means no better than the reference, negative
   means worse. RMSE is the root mean square error; bias is the mean of predicted − measured.
-- **Baselines (AI-01).** Every model is also compared with persistence (what was just measured
+- **Baselines.** Every model is also compared with persistence (what was just measured
   carries on) and clear sky (pvlib's cloudless sky). A model that cannot beat these is not shown
   as useful.
 
-## Daily GHI bias correction (AI-02)
+## Daily GHI bias correction
 
 **Predicts** the error of a weather forecast's daily solar exposure (global horizontal
 irradiance summed over a local day, MJ/m²), 1 to 3 days ahead, and adds it to the forecast.
@@ -79,7 +79,7 @@ advance):
 **Switch it off:** nothing uses it yet; plans use the raw forecast. Deleting `data/models/ghi_bias.*`
 removes it.
 
-## Live nowcast blend (AI-03)
+## Live nowcast blend
 
 **Predicts** array power (or irradiance) for the next 2 hours by blending the car's measured
 sunlight into the forecast: clearness = measured ÷ modelled clear-sky array power (15-minute rolling
@@ -92,7 +92,7 @@ locked nor next to a locked day; the first race day has no array data), about 50
 time. **These inputs are temporary:** a 1-minute extract of one car's race telemetry, with km
 integrated from speed (no GPS; positions drift up to about 580 km behind by the end), an ECMWF
 history along the route taken from the run one day earlier, and a car profile whose array size was
-fitted to the car's median power on the exploring days. DAT-08 and WX-05 will replace them.
+fitted to the car's median power on the exploring days. The race telemetry and the historical forecasts will replace them.
 
 **Chosen τ = 90 min**, but anything from 45 to 120 min is within 1 % RMSE (56.2–56.9 W): read it as
 "about an hour or more", not a precise value.
@@ -124,7 +124,7 @@ It helps most when clouds are passing at the moment of the forecast (clearness b
 **Switch it off:** nothing uses it yet; plans use the forecast alone. Deleting
 `data/models/nowcast.json` removes it.
 
-## Multi-model weights (AI-04)
+## Multi-model weights
 
 **Predicts** daily solar exposure as a mix of several weather models, with weights per lead day
 that are ≥ 0 and sum to 1 (constrained least squares). It only mixes the models, never rescales
@@ -132,7 +132,7 @@ them. A stretch goal: kept only if it beats the best single model. Code: `correc
 weights: `data/models/model_weights.json`.
 
 **Trained on** the same stations, days and truth as the bias correction: ECMWF, GFS and ICON at lead
-days 1–3, 1,881 station-day-lead rows. ACCESS-G, named in the ticket, is missing: Open-Meteo keeps
+days 1–3, 1,881 station-day-lead rows. ACCESS-G is missing: Open-Meteo keeps
 no past runs for it.
 
 **Weights** (ECMWF / GFS / ICON): 1 day 0.40 / 0.12 / 0.47; 2 days 0.43 / 0.14 / 0.43; 3 days
@@ -161,12 +161,12 @@ correction (about 1.53 alone); combining the two is not built.
 
 **Switch it off:** nothing uses it yet. Deleting `data/models/model_weights.json` removes it.
 
-## Plan explainer (AI-05)
+## Plan explainer
 
 **Answers** strategists' questions about the plan ("why slow down at km 1,200?", "what if clouds
 arrive 1 h early?") in two to five sentences. Google Gemini (default `gemini-3.8-flash`, on the free
 tier) calls three tools (plan summary, conditions at a km, run a scenario) and writes the answer.
-Free-tier content may be used by Google to improve its products, so only the sample plan and the
+Free-tier content may be used by Google to improve its products, so the plan's numbers and the
 questions are sent; don't point it at confidential plans on the free tier. It is not trained: it is a system prompt and
 tool definitions. Code: `assistant/`; endpoint: `POST /assistant`.
 
@@ -175,8 +175,9 @@ question (rounding allowed). An answer that fails the check is sent back once fo
 withheld. The check catches invented numbers, but a small number that happens to match some value in a
 tool result still passes. Every tool call is logged by the API and returned with the answer.
 
-**Data:** a labelled sample plan (made-up clouds and wind, a stand-in planner, battery use from the
-energy model) until the plan API exists. Every answer built on it says so.
+**Data:** the stored plan the app shows (`serve/plan_source.py`). The tests use a labelled sample
+plan instead (`tests/assistant/sample_plan.py`: made-up clouds and wind, a stand-in planner, battery
+use from the energy model).
 
 **Offline:** without `GEMINI_API_KEY`, or when the Gemini API fails, fixed templates answer the demo
 questions from the same tools and decline everything else.
@@ -195,7 +196,7 @@ it gives the canned answers.
 
 **Known failure cases**
 
-- **Wrong premises.** In the sample plan the car does not slow down at km 1,200 (it is 10.5 km/h above
+- **Wrong premises.** In the test sample plan the car does not slow down at km 1,200 (it is 10.5 km/h above
   average); a good answer says so. The canned answer does; the live answer depends on the model.
 - **Questions the tools don't cover** (motor temperature, a different car, next year's weather): it
   should say the plan doesn't tell it. The number check stops made-up figures, not vague wording.
@@ -209,7 +210,7 @@ it gives the canned answers.
 
 | Data | Used by | Source and licence | Limits |
 |---|---|---|---|
-| Past forecasts at the stations | AI-02, AI-04 | Open-Meteo Previous Runs API (ECMWF IFS 0.25°, GFS, ICON), CC BY 4.0 | Runs 1–3 days old only; no ACCESS-G |
-| Daily solar exposure at 11 stations | AI-02, AI-04 | Bureau of Meteorology, "© Commonwealth of Australia, Bureau of Meteorology"; may not be reproduced or supplied without permission, so it stays in `data/` | Satellite-derived daily totals, not ground measurements |
-| Reference race telemetry (temporary) | AI-03 | A 1-minute extract of one car's race logs, kept in `data/` and anonymous in all outputs | No GPS; first race day has no array data; DAT-08 will replace it |
-| Route forecast history (temporary) | AI-03 | Open-Meteo Previous Runs API (ECMWF), CC BY 4.0 | Every hour from the run one day earlier; WX-05 will replace it |
+| Past forecasts at the stations | Bias correction, multi-model weights | Open-Meteo Previous Runs API (ECMWF IFS 0.25°, GFS, ICON), CC BY 4.0 | Runs 1–3 days old only; no ACCESS-G |
+| Daily solar exposure at 11 stations | Bias correction, multi-model weights | Bureau of Meteorology, "© Commonwealth of Australia, Bureau of Meteorology"; may not be reproduced or supplied without permission, so it stays in `data/` | Satellite-derived daily totals, not ground measurements |
+| Reference race telemetry (temporary) | Nowcast blend | A 1-minute extract of one car's race logs, kept in `data/` and anonymous in all outputs | No GPS; first race day has no array data; the full race telemetry will replace it |
+| Route forecast history (temporary) | Nowcast blend | Open-Meteo Previous Runs API (ECMWF), CC BY 4.0 | Every hour from the run one day earlier; the historical forecasts will replace it |

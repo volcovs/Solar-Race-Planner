@@ -1,6 +1,6 @@
-"""Race-rule engine (MOD-05): when the car may drive, where it stops and when it can charge.
+"""Race-rule engine: when the car may drive, where it stops and when it can charge.
 
-The simulator (MOD-04) and the optimiser (MOD-06) ask one question, `RaceRules.next_event`: the car is
+The simulator and the optimiser ask one question, `RaceRules.next_event`: the car is
 at `km` at time `t`; what happens next?
 
 - DRIVE: drive until the driving window closes (`end_utc`) or the car reaches `until_km`, whichever
@@ -21,7 +21,7 @@ and the number of control stops served, and calls `next_event` again when the ca
 an event ends.
 
 Inputs: the race config, and each control stop's route km from data/route/control_stops.parquet
-(DAT-03) when it exists; otherwise the official km from the config.
+when it exists; otherwise the official km from the config.
 
 Not modelled: no driving after sunset, control-stop closing times, the penalty for starting early.
 """

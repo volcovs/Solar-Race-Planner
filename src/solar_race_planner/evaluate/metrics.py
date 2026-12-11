@@ -1,4 +1,4 @@
-"""Error metrics shared by every forecast evaluation (AI-01).
+"""Error metrics shared by every forecast evaluation.
 
 Callers filter out rows that must not count (night, stopped) before scoring; `score_by_lead`
 then keeps only the time steps where every model has a value, so models are compared like for like.

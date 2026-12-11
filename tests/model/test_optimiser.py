@@ -1,4 +1,4 @@
-# Speed optimiser (MOD-06), written before the code.
+# Speed optimiser, written before the code.
 #
 # A car with no losses (drivetrain and battery 100 %, array not slowed by heat) on a flat road with
 # no wind, so each expected value can be worked out by hand:
@@ -19,7 +19,7 @@ from solar_race_planner.model.car import CarConfig
 from solar_race_planner.model.optimiser import make_stages, optimise, optimiser
 from solar_race_planner.model.race_rules import RaceRules
 
-pytest.importorskip("pvlib")  # the energy model takes the sun and cell temperature from pvlib (MOD-02)
+pytest.importorskip("pvlib")  # the energy model takes the sun and cell temperature from pvlib
 
 RHO = 101_325 / (287.05 * 288.15)
 ACST = timezone(timedelta(hours=9, minutes=30))  # the local clock in August
@@ -92,7 +92,7 @@ def race_rules(finish_km: float, stops: dict[str, float] | None = None) -> RaceR
 
 
 class SameWeather:
-    # The same weather on every segment at every time, in SegmentWeather's columns (WX-06)
+    # The same weather on every segment at every time, in SegmentWeather's columns
     def __init__(self, ghi_w_m2: float = 0.0, temp_c: float = 15.0):
         self.ghi_w_m2 = ghi_w_m2
         self.temp_c = temp_c
@@ -245,7 +245,7 @@ def test_refuses_when_no_speed_keeps_the_soc_above_the_floor():
 
 
 def test_a_finer_soc_grid_gives_almost_the_same_time():
-    # The ticket's watch-out: keeping only the earliest arrival per SoC bin is an approximation, since
+    # Keeping only the earliest arrival per SoC bin is an approximation, since
     # arriving later in more sun can be better. On 100 km in a rising sun with a battery too small
     # for top speed, 0.25 % bins must give a time within 0.5 % of 0.5 % bins.
     car = make_car(capacity_wh=800.0)

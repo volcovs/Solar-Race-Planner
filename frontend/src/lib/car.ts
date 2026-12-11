@@ -1,4 +1,4 @@
-// The car profile (MOD-01), in the same shape as configs/car.reference.yaml. It lives in this
+// The car profile, in the same shape as configs/car.reference.yaml. It lives in this
 // browser only and goes to the planner with each plan request; the server never stores it.
 
 import { useSyncExternalStore } from "react";

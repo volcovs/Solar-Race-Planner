@@ -8,7 +8,7 @@ const API = "https://planetarycomputer.microsoft.com/api/data/v1/mosaic";
 const CREDIT = "© ESA WorldCover 2021 / Copernicus Sentinel data";
 
 // WorldCover classes: value, name, ESA's colour, and a typical roughness length z0 in metres
-// (Wieringa 1993; WMO-No. 8). Provisional: DAT-05 owns the final table.
+// (Wieringa 1993; WMO-No. 8).
 const CLASSES: [number, string, string, number][] = [
   [10, "Tree cover", "#006400", 0.8],
   [20, "Shrubland", "#ffbb22", 0.1],

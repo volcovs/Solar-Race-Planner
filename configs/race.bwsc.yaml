@@ -2,7 +2,7 @@
 # Coordinates: route notes for the start; OpenStreetMap features for the other places.
 name: bwsc-2025-route
 
-# Race rules (ticket MOD-05): solar_race_planner.model.race_rules. Times are the local clock where
+# Race rules: solar_race_planner.model.race_rules. Times are the local clock where
 # the car is. Values: 2027 Event Regulations (docs/bwsc-facts.md §3–4).
 driving_window: ["08:00", "17:00"]
 # Driving on after the window closes (to reach a place to camp) delays the next morning's start:
@@ -31,7 +31,7 @@ control_stops:
   - {name: Glendambo, km: 2434, lat: -30.96771, lon: 135.74960}      # Glendambo Roadhouse
   - {name: Port Augusta, km: 2720.5, lat: -32.49234, lon: 137.77109} # Central Oval
 
-# Route geometry (ticket DAT-01): solar_race_planner.ingest.route
+# Route geometry: solar_race_planner.ingest.route
 route:
   start: {name: Darwin (State Square), km: 0, lat: -12.46306, lon: 130.83781}
   finish: {name: Adelaide (Victoria Park), km: 3026.92, lat: -34.93388, lon: 138.61979}
@@ -60,7 +60,7 @@ forecast_points:
     - {name: Ghan railway overpass (high cross winds), km: 1140}
 
     
-# Speed limit per segment (ticket DAT-06): solar_race_planner.ingest.speed_limits.
+# Speed limit per segment: solar_race_planner.ingest.speed_limits.
 # OpenStreetMap `maxspeed` first; where a road has none, its region's default below: the legal
 # default outside (open_road_kmh) and inside (urban_kmh: in a town, or a residential street) a built-up area.
 # Sources: docs/bwsc-facts.md [16]–[18]. Signed 130 km/h sections come from OSM tags.
@@ -74,18 +74,18 @@ speed_limits:
     radius_m: {city: 8000, town: 3000, village: 1500}
   overrides: []            # limits the race rules set; they replace OSM: {km_from, km_to, kmh, note}
 
-# Reference race: the latest edition with data, for back-tests and training (DAT-09, DAT-10).
+# Reference race: the latest edition with data, for back-tests and training.
 # The planner targets the next edition; this one is in the past. Dates: docs/bwsc-facts.md §3.
 reference_race:
   name: BWSC 2025
   first_day: 2025-08-24    # start in Darwin
   last_day: 2025-08-29     # finish closes 17:30
   window_days: 28          # days kept before and after the race, for training
-  # Locked for the final test (QA-07): never trained or tuned on; see docs/test-plan.md.
+  # Locked for the final test: never trained or tuned on; see docs/test-plan.md.
   locked_days: [2025-08-28, 2025-08-29]
   timezone: Australia/Darwin   # BoM's local day for the station totals (SA also +9:30 until October)
 
-# BoM stations with daily solar exposure along the route (ticket DAT-10):
+# BoM stations with daily solar exposure along the route:
 # solar_race_planner.ingest.stations
 stations:
   spacing_km: 300          # without `ids`: suggest one station per this much route, nearest the road

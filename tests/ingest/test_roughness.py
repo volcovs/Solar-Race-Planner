@@ -1,4 +1,4 @@
-"""Offline tests for ESA WorldCover roughness sampling and aggregation (DAT-05)."""
+"""Offline tests for ESA WorldCover roughness sampling and aggregation."""
 
 import math
 from types import SimpleNamespace
@@ -74,7 +74,7 @@ def test_add_roughness_computes_log_average_and_interpolates_missing():
     assert pd.isna(enriched.loc[1, "dominant_class"])
     assert enriched.loc[2, "dominant_class"] == 20
 
-    # Resulting z0_m plugs directly into MOD-03 car_wind.
+    # Resulting z0_m plugs directly into car_wind.
     head, cross = car_wind(10.0, 180.0, enriched["z0_m"], enriched["heading_deg"])
     assert np.all(head > 0)
     assert np.allclose(cross, 0.0, atol=1e-9)

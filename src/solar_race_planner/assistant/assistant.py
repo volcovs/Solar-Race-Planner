@@ -1,4 +1,4 @@
-"""Answers strategists' questions about the plan, using only numbers the tools return (AI-05).
+"""Answers strategists' questions about the plan, using only numbers the tools return.
 
 Online, a model calls the tools in tools.py and writes the answer; each tool call is logged and
 returned, so a wrong answer can be traced. Every number in the answer is then checked against the

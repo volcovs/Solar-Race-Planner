@@ -3,7 +3,7 @@
 GET /layers/{name} answers with XYZ tile templates, a legend and the dataset's credit
 (MapLayer in frontend/src/lib/layers.ts). Microsoft Planetary Computer renders the tiles on
 request and needs no key: the server registers the WorldCover 2021 mosaic once an hour and
-colours it per class, so z0 uses the same table as the planner (model.wind, DAT-05).
+colours it per class, so z0 uses the same table as the planner (model.wind).
 """
 
 import json

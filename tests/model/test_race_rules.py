@@ -182,7 +182,8 @@ def test_rejects_a_config_that_makes_no_sense(race):
 
 
 def test_control_stops_at_their_route_km_once_the_route_is_built(tmp_path):
-    # DAT-03 places each stop on the route and the model uses that km; without the file, the official km.
+    # The control-stop file places each stop on the route and the model uses that km; without the
+    # file, the official km.
     names = [s["name"] for s in RACE["control_stops"]]
     official = [float(s["km"]) for s in RACE["control_stops"]]
     stops_file = tmp_path / "control_stops.parquet"
@@ -196,7 +197,7 @@ def test_control_stops_at_their_route_km_once_the_route_is_built(tmp_path):
 
 
 def test_a_whole_race_at_constant_speed(rules):
-    # What the simulator will do (MOD-04): drive, ask what happens next, repeat until the finish.
+    # What the simulator will do: drive, ask what happens next, repeat until the finish.
     speed_kmh = 80.0
     t, km, done = rules.race_start_utc(DAY_1), 0.0, 0
     events = []

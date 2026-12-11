@@ -246,7 +246,7 @@ def test_insert_route_segments_upserts_without_unique_error(db_session):
 
 
 def test_import_real_segments_parquet_schema(db_session, tmp_path: Path):
-    """import_route_from_parquet maps DAT-02/DAT-04 column names and NaN control stops."""
+    """import_route_from_parquet maps the route files' column names and NaN control stops."""
     parquet_file = tmp_path / "segments.parquet"
     df = pd.DataFrame(
         [

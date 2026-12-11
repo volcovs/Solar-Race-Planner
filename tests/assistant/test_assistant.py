@@ -6,6 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sample_plan import SamplePlanSource
 
 from solar_race_planner.assistant import assistant
 from solar_race_planner.assistant.assistant import (
@@ -17,7 +18,7 @@ from solar_race_planner.assistant.assistant import (
     ungrounded,
 )
 from solar_race_planner.assistant.limits import RateLimiter
-from solar_race_planner.assistant.tools import SamplePlanSource, ToolError, run_tool
+from solar_race_planner.assistant.tools import ToolError, run_tool
 from solar_race_planner.model.car import CarConfig
 from solar_race_planner.serve import app as app_module
 from solar_race_planner.serve.app import app

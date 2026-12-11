@@ -1,14 +1,14 @@
-# Risk mode: plan on P50, protect P10 (MOD-08)
+# Risk mode: plan on P50, protect P10
 # A plan that only works if the forecast is right is risky. The plan is made on the forecast (the
 # median day); this drives the same speeds and stops again on a pessimistic day (P10 sun, P90
 # headwind) and an optimistic one (P90 sun, P10 headwind):
 #   - safe_under_p10: the SoC stays at or above the car's floor on the pessimistic day;
 #   - first_unsafe_km: where it first goes below (None when safe);
 #   - the SoC band for the UI: soc_p10 .. soc_p90 around the planned soc. Below 0 the battery
-#     would be flat: the energy missing, as in MOD-07's check.
+#     would be flat: the energy missing, as in the forecast loop's check.
 #
 # The optional re-plan: for a plan that is safe under P10, plan on the pessimistic day itself,
-#   plan_until_consistent(car, segments, weather_p10, ...)    (MOD-07)
+#   plan_until_consistent(car, segments, weather_p10, ...)
 # rather than on the P50 day with a higher floor. On a whole race the shortfall adds up day after day
 # (on the demo route 8 % less sun and 1 m/s more headwind come to more than the whole battery), so
 # no floor gets there; and a plan that survives the P10 day is a plan the optimiser could pick on
@@ -19,9 +19,9 @@
 # everywhere comes at most 1 day in 10, and far less often. A plan marked unsafe is not a plan that
 # will fail; it is a plan with no margin if the whole day goes badly.
 #
-# The quantiles come from the ensemble next to the forecast (forecast.parquet v3, WX-04).
-# quantile_forecast() puts them in the forecast's own columns, so WX-06 interpolates them as it does
-# the forecast (the GHI as an hourly mean) and the check (MOD-07) reads them as it reads the forecast.
+# The quantiles come from the ensemble next to the forecast (forecast.parquet v3).
+# quantile_forecast() puts them in the forecast's own columns, so `interpolate` reads them as it does
+# the forecast (the GHI as an hourly mean) and the check reads them as it reads the forecast.
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -52,9 +52,9 @@ class RiskResult:
 
 def quantile_forecast(forecast: pd.DataFrame, headings: Mapping[str, float], side: str) -> pd.DataFrame:
     # The forecast as it would read on the pessimistic ("p10") or optimistic ("p90") day, in the
-    # forecast's columns: for SegmentWeather (WX-06) like the forecast itself.
+    # forecast's columns: for SegmentWeather like the forecast itself.
     #
-    # forecast: forecast.parquet v3 rows (ghi_p*, headwind_p* from the ensemble, WX-04);
+    # forecast: forecast.parquet v3 rows (ghi_p*, headwind_p* from the ensemble);
     # headings: travel direction per point_id, degrees (ingest.open_meteo_ensemble.point_headings),
     #           the direction the ensemble's headwind is measured along.
     #
@@ -69,9 +69,7 @@ def quantile_forecast(forecast: pd.DataFrame, headings: Mapping[str, float], sid
         raise ValueError(f"side must be p10 or p90, got {side!r}")
     ghi_name, sun_edge, wind_name, wind_edge = SIDES[side]
     if forecast.reindex(columns=[ghi_name, wind_name]).isna().all(axis=None):
-        raise ValueError(
-            f"the forecast has no ensemble {ghi_name} / {wind_name} (forecast.parquet v3, WX-04)"
-        )
+        raise ValueError(f"the forecast has no ensemble {ghi_name} / {wind_name} (forecast.parquet v3)")
     heading = forecast.point_id.astype(str).map(headings)
     if heading.isna().any():
         missing = sorted(set(forecast.point_id.astype(str)[heading.isna()]))
@@ -105,7 +103,7 @@ def check_risk(
     weather_p10,
     weather_p90,
 ) -> RiskResult:
-    # Drive the plan on the median (weather), pessimistic and optimistic day (MOD-07's check), and
+    # Drive the plan on the median (weather), pessimistic and optimistic day (the forecast loop's check), and
     # mark it unsafe where the pessimistic day takes the SoC below the car's floor
     def soc(day) -> np.ndarray:
         return check_plan(car, segments, day, rules, plan, start_soc).soc.to_numpy()

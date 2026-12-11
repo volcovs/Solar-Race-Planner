@@ -1,7 +1,7 @@
-# The bridge between the backend's planner and the MOD modules (MOD-10), written before the code.
+# The bridge between the backend's planner and the MOD modules, written before the code.
 #
 # In: the route, the race rules and the forecast as the backend stores them (route_segments,
-# weather_forecasts) become the optimiser's segments, MOD-05 rules and WX-06 weather.
+# weather_forecasts) become the optimiser's segments, race rules and segment weather.
 # Out: an optimiser plan becomes the series the API answers with (one value per km point).
 # Each expected value is worked out by hand.
 
@@ -164,7 +164,7 @@ def test_dni_and_dhi_are_kept_when_every_sunny_row_has_them_and_a_missing_band_i
 
 
 def test_the_p10_and_p90_days_come_from_the_ensemble():
-    # With an ensemble: MOD-08's quantile forecast (P10 300 below the forecast's 600; P90 800).
+    # With an ensemble: the risk check's quantile forecast (P10 300 below the forecast's 600; P90 800).
     rows = [row(0.0, T0, T0, ghi=600.0, dni=500.0, dhi=200.0, p10=300.0, p50=600.0, p90=800.0)]
     forecast, points = forecast_table(rows)
     days, assumed = band_forecasts(forecast, dict.fromkeys(points.point_id, 180.0))
@@ -227,7 +227,7 @@ def test_clear_sky_where_there_is_no_forecast():
 
 
 def test_clear_sky_fills_the_times_the_forecast_does_not_reach():
-    # Row 1 is past the forecast's last hour (WX-06 marks it extrapolated): 80 % of the clear sky
+    # Row 1 is past the forecast's last hour (`interpolate` marks it extrapolated): 80 % of the clear sky
     # (the P10 band), calm, 25 °C, and no DNI / DHI (the energy model splits the GHI). Row 0 is kept.
     base = Fixed(
         shortwave_radiation=[600.0, 600.0], direct_normal_irradiance=[500.0, 500.0],
