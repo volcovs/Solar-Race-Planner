@@ -35,7 +35,7 @@ geo = [
     "pyproj>=3.7",
     "shapely>=2.0",
 ]
-# Google Earth Engine (DAT-05, DAT-12): cloud-side composites and sampling.
+# Google Earth Engine: cloud-side composites and sampling.
 gee = [
     "earthengine-api>=1.4",
 ]

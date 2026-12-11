@@ -76,7 +76,7 @@ def test_openapi_docs_available():
 
 
 def test_the_plan_schema_says_where_the_pessimistic_day_breaks_the_floor():
-    # MOD-10: the plan carries MOD-08's first_unsafe_km (null when safe under P10)
+    # the plan carries the risk check's first_unsafe_km (null when safe under P10)
     plan = client.get("/openapi.json").json()["components"]["schemas"]["PlanResponseOut"]
     assert "first_unsafe_km" in plan["properties"]
     assert "first_unsafe_km" not in plan.get("required", [])
@@ -469,7 +469,7 @@ def test_cors_origins_ignore_spaces_and_trailing_slashes(monkeypatch):
 
 
 # --------------------------------------------------------------------------------------------------
-# Web app reads: GET /route, /route/segments, /plan, /forecast (SCRUM-39)
+# Web app reads: GET /route, /route/segments, /plan, /forecast
 
 
 @pytest.fixture

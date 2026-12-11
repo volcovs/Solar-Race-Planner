@@ -4,7 +4,7 @@ Computes an optional direct/diffuse irradiance shading factor from per-segment `
 at low sun elevation angles (< 20 degrees by default) and measures its effect in the
 reference-race back-test without modifying the core energy model (`model/`).
 
-Respects the locked-days rule (QA-07): evaluates exploring days by default and locked days
+Respects the locked-days rule: evaluates exploring days by default and locked days
 only with `--open-locked`. Drop tree shading if the back-test shows no improvement.
 
 Run:
@@ -442,14 +442,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--max-elevation-deg", type=float, default=DEFAULT_SHADING_MAX_ELEVATION_DEG)
     parser.add_argument("--eval-dir", type=Path, default=Path("data/evaluation"))
     parser.add_argument(
-        "--open-locked", action="store_true", help="score the locked days too (QA-07: once, week 5)"
+        "--open-locked", action="store_true", help="score the locked days too (once, for the final test)"
     )
     args = parser.parse_args(argv)
 
     if not args.telemetry.exists():
-        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first (DAT-08)")
+        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first")
     if not args.segments.exists():
-        raise SystemExit(f"{args.segments} not found: build route segments first (DAT-02)")
+        raise SystemExit(f"{args.segments} not found: build route segments first")
 
     car = CarConfig.from_yaml(args.car)
     shading = (

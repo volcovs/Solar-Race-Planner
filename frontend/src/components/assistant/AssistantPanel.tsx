@@ -15,7 +15,7 @@ interface Props {
   onKm: (km: number) => void; // show that km on the map and the timeline
 }
 
-/** Ask the plan explainer (AI-05): a chat window in the page's bottom-right corner; a sheet above the
+/** Ask the plan explainer: a chat window in the page's bottom-right corner; a sheet above the
  * tab bar on phones. */
 export function AssistantPanel({ open, onClose, onKm }: Props) {
   const [exchanges, setExchanges] = useState<Exchange[]>([]);

@@ -1,9 +1,9 @@
 """Race planner: the speed plan that finishes soonest without taking the battery below its floor.
 
-The plan comes from the MOD modules (MOD-10): the speed optimiser (MOD-06, dynamic programming over
-stages and SoC) under the race rules (MOD-05), in its arrival-time loop (MOD-07, which checks the plan
+The plan comes from the MOD modules: the speed optimiser (dynamic programming over
+stages and SoC) under the race rules, in its arrival-time loop (which checks the plan
 against the forecast at its own ETAs and re-plans with a margin), and the SoC band from the risk check
-(MOD-08: the same speeds and stops on the P10 and P90 days). `model/plan_bridge.py` turns the stored
+(the risk check: the same speeds and stops on the P10 and P90 days). `model/plan_bridge.py` turns the stored
 route, forecast and race config into their inputs, and the plan back into the series the API answers
 with. One plain result for a full plan, a re-plan from live state and each what-if scenario alike, so
 the API only has to validate, run and serialise.
@@ -48,8 +48,8 @@ MODEL_NAME = "dp_forecast_loop_v1"
 STEP_KM = 1.0
 TIMEZONE = "Australia/Darwin"  # the race clock (no daylight saving)
 MIN_CRUISE_KMH = 30.0
-# The optimiser's settings (MOD-06) for the API, which answers /replan and /scenarios while the user
-# waits: 25 km stages (the ticket's 10-25) and 1 % SoC bins take ~2 s for the whole race, against
+# The optimiser's settings for the API, which answers /replan and /scenarios while the user
+# waits: 25 km stages and 1 % SoC bins take ~2 s for the whole race, against
 # ~3 s for 15 km and 0.5 %, and finish under a minute later in five days (0.01 %). Speeds from 40 km/h
 # leave room for a re-plan on a low battery.
 PLAN_OPTIONS = {"speeds_kmh": tuple(range(40, 111, 5)), "stage_km": 25.0, "soc_step": 0.01}
@@ -110,7 +110,7 @@ class PlanResult:
     motor_power_w: list[float]
     cruise_kmh: float  # the average moving speed
     feasible: bool  # the planned band stays at or above min_soc
-    first_unsafe_km: float | None = None  # where the P10 day first goes below min_soc (MOD-08)
+    first_unsafe_km: float | None = None  # where the P10 day first goes below min_soc
     provenance: dict = field(default_factory=dict)
 
     @property
@@ -266,7 +266,7 @@ class RoutePoint:
     grade: float  # rise / run
     heading_deg: float  # direction of travel, degrees clockwise from north
     speed_limit_kmh: float
-    z0_m: float = DEFAULT_Z0_M  # roadside roughness length (DAT-05), for the wind at car height
+    z0_m: float = DEFAULT_Z0_M  # roadside roughness length, for the wind at car height
 
 
 @dataclass(frozen=True)
@@ -486,10 +486,10 @@ def load_planning_data(session, start_time: datetime, rules: RaceRules | None = 
 def plan_race(data: PlanningData, inputs: PlanInputs) -> PlanResult:
     """The fastest plan from `inputs` that keeps the planned band's battery at or above min_soc.
 
-    `planned`: the DP optimiser (MOD-06) in its arrival-time loop (MOD-07) on the requested band; when
+    `planned`: the DP optimiser in its arrival-time loop on the requested band; when
     no speed keeps the floor, the slowest speed, not feasible. `constant`: that plan's average moving
     speed, held everywhere the limits allow, whatever it does to the battery (so `feasible` may be
-    false). Either way the SoC band and `first_unsafe_km` are MOD-08's: the same speeds and stops on
+    false). Either way the SoC band and `first_unsafe_km` are the risk check's: the same speeds and stops on
     the P10 and P90 days.
     """
     validate_inputs(inputs, data.route.end_km)

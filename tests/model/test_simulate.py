@@ -8,7 +8,7 @@ from solar_race_planner.model.car import CarConfig
 from solar_race_planner.model.model import segment_energy_wh
 from solar_race_planner.model.speed_simulator import compare_speeds, simulate_constant_speed
 
-pytest.importorskip("pvlib")  # the energy model takes the cell temperature from pvlib (MOD-02)
+pytest.importorskip("pvlib")  # the energy model takes the cell temperature from pvlib
 
 CAR_FILE = Path(__file__).parents[2] / "configs" / "car.reference.yaml"
 

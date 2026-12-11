@@ -4,7 +4,7 @@ Distances are geodesic (WGS84 ellipsoid), the same measure as the route's `lengt
 segment's km is the route's km. A projected CRS would stretch them by up to ~0.4% over a
 3,000 km north–south route.
 
-Each segment also gets its speed limit and town flag (DAT-06, `speed_limits`), from the OpenStreetMap
+Each segment also gets its speed limit and town flag (`speed_limits`), from the OpenStreetMap
 roads the route was built from and a small download of the places along it (cached).
 
 Run (reads data/route/route.parquet, data/route/raw/overpass.json and the race config; writes

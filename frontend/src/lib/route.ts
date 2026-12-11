@@ -1,7 +1,7 @@
 import { cumulativeKm, sliceByKm, type LonLat, type Piece } from "./geo";
 
 // GET /route from the API; with VITE_API_MOCK=true (see lib/api.ts), the file exported by the
-// route pipeline (DAT-01), which has the same shape without the per-km `segment` features.
+// route pipeline, which has the same shape without the per-km `segment` features.
 export const ROUTE_URL =
   import.meta.env.VITE_API_MOCK === "true"
     ? `${import.meta.env.BASE_URL}sample/route.geojson`
@@ -30,7 +30,7 @@ export interface RouteData {
   segments: Segment[];
 }
 
-/** The route file written by `python -m solar_race_planner.ingest.route --geojson` (DAT-01). */
+/** The route file written by `python -m solar_race_planner.ingest.route --geojson`. */
 export interface RouteFile {
   type: "FeatureCollection";
   attribution?: string;

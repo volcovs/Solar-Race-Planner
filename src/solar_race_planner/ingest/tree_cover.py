@@ -471,7 +471,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument(
         "--with-ndvi",
         action="store_true",
-        help="also sample Sentinel-2 L2A race-window NDVI and blend into tree_frac (DAT-12)",
+        help="also sample Sentinel-2 L2A race-window NDVI and blend into tree_frac",
     )
     parser.add_argument("--ndvi-weight", type=float, default=DEFAULT_NDVI_WEIGHT)
     parser.add_argument("--key-path", type=Path, default=None, help="optional GEE service account JSON key")

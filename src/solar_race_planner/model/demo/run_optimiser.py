@@ -1,4 +1,4 @@
-# Run the speed optimiser (MOD-06) on a made-up route: print the plan and draw it, next to constant
+# Run the speed optimiser on a made-up route: print the plan and draw it, next to constant
 # speeds driven through the same race rules. No data and no network: a road as long as the race
 # route (speed limits 110 in the north, 100 in the south, 60 through each control-stop town), the
 # race rules from configs/race.bwsc.yaml, the car profile and a clear sky. Run from the repo root:
@@ -72,7 +72,7 @@ def make_segments(rules: RaceRules) -> pd.DataFrame:
 
 
 class ClearSky:
-    # Weather the optimiser can read like SegmentWeather (WX-06): a clear sky (Haurwitz:
+    # Weather the optimiser can read like SegmentWeather: a clear sky (Haurwitz:
     # GHI = 1098 cos(z) exp(-0.057 / cos(z)), z the sun's zenith) times SUN_FACTOR, and steady air
     def __init__(self, segments: pd.DataFrame):
         self.where = segments.set_index("segment_id")[["lat", "lon"]]

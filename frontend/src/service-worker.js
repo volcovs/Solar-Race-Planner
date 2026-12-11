@@ -1,4 +1,4 @@
-// Offline (FE-09). The build fills in FILES, VERSION and API (vite.config.ts).
+// Offline. The build fills in FILES, VERSION and API (vite.config.ts).
 const FILES = __FILES__;
 const APP = `app-${__VERSION__}`;
 const API = new RegExp(__API__); // the plan and forecast: the last answer is kept for offline

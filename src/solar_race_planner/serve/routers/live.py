@@ -1,4 +1,4 @@
-"""The web app's read endpoints: route GeoJSON, latest plan and the forecast along it (SCRUM-39).
+"""The web app's read endpoints: route GeoJSON, latest plan and the forecast along it.
 
 Served at the root, where frontend/src/lib/api.ts calls them. Each response is built once per
 data version and kept in serve.cache, so a repeat request costs one small version query.
@@ -114,7 +114,7 @@ def get_race_plans(db: Session = Depends(get_db)) -> list[dict]:
     summary="How old the forecast being served is",
     description=(
         "When the newest stored forecast was issued (its model run) and its age in hours, with or "
-        "without a plan, so the web app can show a banner when it is stale (WX-07). Both are null "
+        "without a plan, so the web app can show a banner when it is stale. Both are null "
         "before the first forecast. The refresh (`ingest.forecast_refresh`) keeps the last good one "
         "when a fetch fails."
     ),

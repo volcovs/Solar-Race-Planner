@@ -1,4 +1,4 @@
-"""The forecast file contract (WX-08): one Parquet per forecast issue, and a validator for it.
+"""The forecast file contract: one Parquet per forecast issue, and a validator for it.
 
 The weather, model and backend teams work in parallel; a fixed format, checked on every file, lets
 them do that without breaking each other. The schema is in `docs/data-contracts.md`
@@ -68,7 +68,7 @@ _V1 = (
     Column("request_url", "string"),
 )
 _V2 = (*_V1[:-2], Column("model_run_utc", "time", nullable=True), *_V1[-2:])
-# WX-04: ensemble P10/P50/P90 next to the deterministic values, hourly, from the ensemble named in
+# ensemble P10/P50/P90 next to the deterministic values, hourly, from the ensemble named in
 # `ensemble_model`. All optional and nullable (models without an ensemble, 15-minute rows, uncovered times).
 ENSEMBLE_QUANTILES = (
     ("ghi", 0, 1500),  # W/m²; P10 is the pessimistic side
@@ -87,7 +87,7 @@ _ENSEMBLE = (
     ),
 )
 _V3 = (*_V2, *_ENSEMBLE)
-OPTIONAL = (Column("km", "float", required=False, low=0, high=10_000),)  # historical files (WX-05)
+OPTIONAL = (Column("km", "float", required=False, low=0, high=10_000),)  # historical files
 SCHEMAS: dict[int, tuple[Column, ...]] = {1: _V1 + OPTIONAL, 2: _V2 + OPTIONAL, 3: _V3 + OPTIONAL}
 KEY = ("point_id", "time_utc", "model")  # one row per
 

@@ -1,4 +1,4 @@
-"""Surface roughness length z0 and dominant land cover per route segment (DAT-05).
+"""Surface roughness length z0 and dominant land cover per route segment.
 
 Samples ESA WorldCover 10 m (v200, 2021) via Google Earth Engine (`ESA/WorldCover/v200`)
 over a +-50 m corridor on both sides of each segment while masking the +-10 m road centreline

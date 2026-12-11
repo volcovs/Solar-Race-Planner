@@ -1,4 +1,4 @@
-# Per-segment energy model (MOD-02)
+# Per-segment energy model
 # For each segment at a speed: the power the car needs (drag with the headwind, rolling, climbing,
 # through the drivetrain), the power the solar array gives (pvlib: sun position, irradiance on the
 # array, cell temperature), and what is left for the battery: (P_in - P_out) x time, through its charge
@@ -8,7 +8,7 @@
 # route, or a grid of segments x speeds, is one call.
 #
 # Conventions:
-#   headwind_ms      wind along the route at car height, + against the car (MOD-03, model/wind.py)
+#   headwind_ms      wind along the route at car height, + against the car (model/wind.py)
 #   crosswind_ms     wind across the route at car height; here it only cools the array (no yaw drag yet)
 #   grade            rise / run, + uphill
 #   out (W, Wh)      what the drivetrain takes from the battery bus; - while it regenerates
@@ -17,8 +17,9 @@
 #
 # Where the inputs come from:
 #   car                       <- car profile (configs/car.reference.yaml, model/car.py)
-#   length_m, lat, lon        <- segments.parquet (DAT-02); length_m = (km_end - km_start) * 1000
-#   grade, altitude_m         <- DEM ticket, not built yet: 0 until then
+#   length_m, lat, lon        <- segments.parquet; length_m = (km_end - km_start) * 1000
+#   grade                     <- segments.parquet grade_pct / 100 (ingest/elevation.py)
+#   altitude_m                <- not passed yet: 0 (sea-level air)
 #   times_utc                 <- when the car is on the segment (simulator, optimiser)
 #   ghi, dni, dhi, temp_air_c <- forecast at that time (ingest/open_meteo.py): shortwave_radiation,
 #                                direct_normal_irradiance, diffuse_radiation, temperature_2m
@@ -48,7 +49,7 @@ ARRAY_U0_W_M2K = 12.5
 ARRAY_U1_W_S_M3K = 3.42
 
 # PLACEHOLDER: the most power regenerative braking puts back on a descent (the brakes take the rest).
-# It is car-specific, so it belongs in the car profile (MOD-01) once the Car page can edit it.
+# It is car-specific, so it belongs in the car profile once the Car page can edit it.
 MAX_REGEN_W = 1000.0
 
 

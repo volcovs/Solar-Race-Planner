@@ -91,7 +91,7 @@ export async function runScenarios(scenarios: Scenario[], signal?: AbortSignal):
   return ((await res.json()) as { plans: PlanResponse[] }).plans;
 }
 
-/** The plan explainer (AI-05). Always the real API: it answers from canned templates when it has no model. */
+/** The plan explainer. Always the real API: it answers from canned templates when it has no model. */
 export async function askAssistant(question: string, signal?: AbortSignal): Promise<AssistantReply> {
   const res = await fetch(`${BASE}/assistant`, {
     method: "POST",

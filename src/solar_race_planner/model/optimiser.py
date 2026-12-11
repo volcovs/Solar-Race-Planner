@@ -1,4 +1,4 @@
-# Speed optimiser (MOD-06)
+# Speed optimiser
 # Choose a speed for every stretch of road so the car reaches the finish as early as possible
 # without the battery ever going below the car's floor (battery.min_soc).
 #
@@ -9,13 +9,13 @@
 #      limit and the car's top speed.
 #   2. Dynamic programming over (stage boundary, SoC bin): a state is the car at a boundary at a
 #      time with a SoC; per SoC bin (`soc_step`, 0.5 %) only the earliest state is kept. A transition
-#      drives one stage at one speed: energy from the energy model (MOD-02) with the weather at the
-#      time the car is on the stage, and the race rules (MOD-05) for the driving window, control
+#      drives one stage at one speed: energy from the energy model with the weather at the
+#      time the car is on the stage, and the race rules for the driving window, control
 #      stops, nights and charging.
 #   3. A transition is dropped if the SoC goes below the floor on any segment. The earliest state at
 #      the finish is traced back to a speed per segment, with its ETAs and SoC.
 #
-# Approximations (the ticket asks to state them):
+# Approximations:
 #   - One state per SoC bin, the earliest. Arriving later with more sun ahead can be better, and such
 #     a state is lost when it shares a bin with an earlier one. Smaller bins keep more of them but
 #     run slower; test_optimiser.py compares 0.5 % with 0.25 % on a short stretch.
@@ -30,13 +30,13 @@
 #
 # Inputs:
 #   car       <- car profile (configs/car.reference.yaml, model/car.py)
-#   segments  <- segments.parquet (DAT-02): segment_id, km_start, km_end, lat, lon, heading_deg,
-#                speed_limit_kmh; optional grade, altitude_m (DEM ticket, not built yet: 0) and z0_m
-#                (DAT-05). From where the car is to the finish, in driving order.
-#   weather   <- SegmentWeather (WX-06, ingest/interpolate.py), or anything with the same
+#   segments  <- segments.parquet: segment_id, km_start, km_end, lat, lon, heading_deg,
+#                speed_limit_kmh; optional grade (grade_pct / 100), altitude_m (0 if absent) and z0_m
+#               . From where the car is to the finish, in driving order.
+#   weather   <- SegmentWeather (ingest/interpolate.py), or anything with the same
 #                interpolate(segment_ids, times) -> shortwave_radiation, temperature_2m,
 #                wind_speed_10m, wind_direction_10m (+ direct_normal_irradiance, diffuse_radiation)
-#   rules     <- RaceRules (MOD-05, model/race_rules.py), on the same km as the segments
+#   rules     <- RaceRules (model/race_rules.py), on the same km as the segments
 #   start_utc, start_soc <- when the car is at the first segment's start, and its battery then
 
 import math
@@ -52,7 +52,7 @@ from solar_race_planner.model.model import energy_wh, poa_irradiance_w_m2
 from solar_race_planner.model.race_rules import KM_TOLERANCE, Kind, RaceRules
 from solar_race_planner.model.wind import DEFAULT_Z0_M, wind_at_height
 
-DEFAULT_STAGE_KM = 15.0  # longest stage; the ticket suggests 10-25 km
+DEFAULT_STAGE_KM = 15.0  # longest stage; 10-25 km works
 DEFAULT_SPEEDS_KMH = tuple(range(50, 111, 5))  # 50, 55, ..., 110
 DEFAULT_SOC_STEP = 0.005  # SoC bin: 0.5 %
 GRID_STEP_S = 600.0  # sun and weather every 10 minutes
@@ -128,7 +128,7 @@ def optimiser(
 ):
     # optimise() as a function of the floor: floor -> the fastest plan with the SoC never below it.
     # The route, rules and weather are laid out once (most of the work), so re-planning with a margin
-    # (MOD-07) only searches again. Each call raises ValueError as optimise() does.
+    # only searches again. Each call raises ValueError as optimise() does.
     if soc_step <= 0:
         raise ValueError(f"soc_step must be > 0, got {soc_step}")
     trip = _Trip(car, segments, weather, rules, start_utc, stops_done, stage_km, speeds_kmh)

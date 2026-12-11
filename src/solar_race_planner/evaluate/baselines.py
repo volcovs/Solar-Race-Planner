@@ -1,4 +1,4 @@
-"""Baseline array-power forecasts for the reference race (AI-01).
+"""Baseline array-power forecasts for the reference race.
 
 Every few minutes ("issue time") each baseline predicts the array power 30 min, 1 h, 3 h and 6 h
 ahead, using only what was known then:
@@ -30,7 +30,7 @@ def _ns(times) -> np.ndarray:
 
 
 def array_power_w(car: CarConfig, ghi_w_m2, temp_c=25.0):
-    """Array power in W from the energy model (MOD-02): its energy over 1 h in Wh is the mean power in W."""
+    """Array power in W from the energy model: its energy over 1 h in Wh is the mean power in W."""
     return solar_energy_wh(car, ghi_w_m2, 3600.0, temp_c)
 
 
@@ -167,7 +167,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path("data/evaluation/baselines.parquet"))
     args = parser.parse_args(argv)
     if not args.telemetry.exists():
-        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first (DAT-08)")
+        raise SystemExit(f"{args.telemetry} not found: build the reference telemetry first")
 
     forecast = read_forecasts(args.forecasts, args.model)
     table = baseline_table(

@@ -49,7 +49,7 @@ def export_route_to_parquet(session: Session, output_path: Path | str) -> int:
 
 
 def import_route_from_parquet(session: Session, input_path: Path | str) -> int:
-    """Load route segments from a DAT-02 segments.parquet file into PostGIS/Postgres.
+    """Load route segments from a segments.parquet file into PostGIS/Postgres.
 
     Renames columns from the ingest schema (segment_id, km_start, lat, …) to the
     database schema (segment_index, km, latitude, …) and drops columns that have no

@@ -1,6 +1,6 @@
-"""Weather on each segment at the time the car gets there (WX-06), for the energy model.
+"""Weather on each segment at the time the car gets there, for the energy model.
 
-The forecast exists only at the forecast points (every ~15 km, WX-02) and on its time steps (hourly).
+The forecast exists only at the forecast points (every ~15 km) and on its time steps (hourly).
 `SegmentWeather` reads the tables once; `interpolate(segment_ids, arrival_times)` then answers in a
 few NumPy operations, as the optimiser calls it many times.
 

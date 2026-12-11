@@ -12,8 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from solar_race_planner.assistant.assistant import offline
-from solar_race_planner.assistant.sample import Scenario
-from solar_race_planner.assistant.tools import ToolError
+from solar_race_planner.assistant.tools import Scenario, ToolError
 from solar_race_planner.serve import app as app_module
 from solar_race_planner.serve.job_runner import plan_from_start
 from solar_race_planner.serve.plan_source import StoredPlanSource

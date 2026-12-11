@@ -1,19 +1,19 @@
-# Arrival-time <-> forecast loop (MOD-07)
+# Arrival-time <-> forecast loop
 # The weather the car meets depends on when it gets there, and that depends on the plan. Loop:
-#   1. plan (MOD-06);
-#   2. re-interpolate the forecast at the plan's arrival times (WX-06), every segment at its own time,
-#      and drive the plan's speeds and stops again through the energy model (MOD-02): the check;
+#   1. plan;
+#   2. re-interpolate the forecast at the plan's arrival times, every segment at its own time,
+#      and drive the plan's speeds and stops again through the energy model: the check;
 #   3. if the check takes the SoC below the floor, re-plan with a higher floor; stop when the check
 #      holds or after `max_iterations` (4).
 #
 # Why the loop checks rather than only re-planning: the optimiser already reads the forecast at the
 # arrival time of every way it tries (a 10-minute grid over the whole race), so planning again with
-# the forecast at the new ETAs gives the same plan: the ETAs change by 0 min, the ticket's stop. What
+# the forecast at the new ETAs gives the same plan: the ETAs change by 0 min, and it stops. What
 # the optimiser does approximate is where and when it reads it: one segment, at one time, per stage
 # (~15 km). The check reads every segment at its own time; when that finds less energy than the plan
 # expected, the next plan keeps the difference as a margin above the floor.
 #
-# The margin only grows, so the loop cannot swing between two plans (the ticket's watch-out) and
+# The margin only grows, so the loop cannot swing between two plans and
 # needs no damping. Each iteration is logged, for the back-test to show how it converged.
 #
 # Inputs: as optimise() (model/optimiser.py); the check also needs the plan and the start SoC.
@@ -30,12 +30,12 @@ from solar_race_planner.model.optimiser import GRID_STEP_S, Plan, optimiser
 from solar_race_planner.model.race_rules import RaceRules
 from solar_race_planner.model.wind import DEFAULT_Z0_M, car_wind
 
-MAX_ITERATIONS = 4  # the ticket's limit
+MAX_ITERATIONS = 4
 
 # The check, one row per segment: the forecast at the segment's own time (what the car meets) and
-# the SoC at its end. ghi_w_m2 and headwind_ms are what GET /forecast shows along the route (BE-04);
+# the SoC at its end. ghi_w_m2 and headwind_ms are what GET /forecast shows along the route;
 # array_w and motor_w, the mean power from the array and into the drivetrain there, are the plan's
-# power curves (GET /plan, MOD-10).
+# power curves (GET /plan).
 CHECK_COLUMNS = [
     "segment_id",
     "km_end",
@@ -185,7 +185,7 @@ def _parked_wh(car: CarConfig, weather, rules: RaceRules, where: pd.DataFrame, s
 
 
 def _weather_met(weather, route: pd.DataFrame, times: pd.DatetimeIndex) -> dict[str, np.ndarray]:
-    # The forecast on each row of `route` (indexed by segment_id) at its time (WX-06), as the energy
+    # The forecast on each row of `route` (indexed by segment_id) at its time, as the energy
     # model takes it: irradiance on the array, air temperature, headwind and crosswind at car height
     rows = weather.interpolate(route.index.to_numpy(), times)
     ghi = rows.shortwave_radiation.to_numpy(dtype=float)

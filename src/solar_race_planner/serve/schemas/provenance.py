@@ -1,4 +1,4 @@
-"""Provenance metadata schema for traceability (SCRUM-47)."""
+"""Provenance metadata schema for traceability."""
 
 from datetime import UTC, datetime
 

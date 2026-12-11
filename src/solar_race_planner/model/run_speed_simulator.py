@@ -1,4 +1,4 @@
-# Run the constant-speed simulator (MOD-04): print the tables and draw the plots.
+# Run the constant-speed simulator: print the tables and draw the plots.
 # Made-up segments, no data and no network. Change the settings below, then run from the repo root:
 #
 #   python -m solar_race_planner.model.run_speed_simulator

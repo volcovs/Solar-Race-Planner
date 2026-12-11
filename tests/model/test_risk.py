@@ -1,4 +1,4 @@
-# Risk mode: plan on P50, protect P10 (MOD-08), written before the code.
+# Risk mode: plan on P50, protect P10, written before the code.
 #
 # The car, road, rules and weather of test_optimiser.py (no losses, flat, no wind), so each expected
 # value can be worked out by hand:
@@ -74,7 +74,7 @@ def test_the_pessimistic_sun_is_the_p10_but_never_sunnier_than_the_forecast():
 
 
 def test_the_quantile_sun_is_an_hourly_mean_like_the_forecasts():
-    # Open-Meteo's GHI at 02:00 is the mean over 01:00-02:00, so WX-06 reads it at 01:30. The P10
+    # Open-Meteo's GHI at 02:00 is the mean over 01:00-02:00, so `interpolate` reads it at 01:30. The P10
     # takes the forecast's place, so it is read the same way: at 01:30 it is the 02:00 value, 300
     # (read as an instant at 02:00 it would be 200).
     forecast = forecast_rows(
@@ -165,7 +165,7 @@ def test_a_plan_that_runs_flat_on_an_overcast_day_is_unsafe_from_km_15():
 
 
 def test_the_plan_made_on_the_overcast_day_survives_it():
-    # The optional re-plan: plan on the P10 day itself (no new code: the MOD-07 loop on that day).
+    # The optional re-plan: plan on the P10 day itself (no new code: the forecast loop on that day).
     # From 30 % with 60 or 90 km/h: 90 would end at 30 % - 26.7 % = 3.3 %, below the floor, so 60:
     # 149.0 Wh, to 15.1 %. On the P50 day the same plan gains 500 W x 1200 s - 149.0 Wh = 17.7 Wh.
     car, rules = make_car(capacity_wh=1000.0), race_rules(20.0)

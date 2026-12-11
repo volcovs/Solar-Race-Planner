@@ -104,7 +104,7 @@ def test_constant_strategy_holds_one_speed(data, car):
     assert len({round(v, 6) for v in result.speed_kmh}) == 1
 
 
-# ---------------------------------------------------------------- the MOD optimiser behind it (MOD-10)
+# ---------------------------------------------------------------- the MOD optimiser behind it
 
 
 def test_the_plan_comes_from_the_dp_optimiser_and_its_forecast_loop(data, car):
@@ -113,8 +113,8 @@ def test_the_plan_comes_from_the_dp_optimiser_and_its_forecast_loop(data, car):
 
 
 def test_the_band_marks_where_the_pessimistic_day_breaks_the_floor(data, car):
-    # Planned on P50 the battery ends near its floor, so the P10 day (less sun on the same speeds,
-    # MOD-08) goes below it: first_unsafe_km is the first km point where soc_p10 is under min_soc.
+    # Planned on P50 the battery ends near its floor, so the P10 day (less sun on the same speeds)
+    # goes below it: first_unsafe_km is the first km point where soc_p10 is under min_soc.
     # Planned on P10 itself, it never does.
     on_p50 = plan(data, car).to_response()
     floor = car.battery.min_soc
@@ -139,7 +139,7 @@ def test_when_no_speed_keeps_the_floor_it_shows_the_slowest_and_says_so(data, ca
 
 
 def test_the_roads_roughness_comes_from_the_stored_segments(rules):
-    # z0 is averaged as a logarithm over the km (DAT-05): 0.01 m and 0.1 m give 0.0316 m
+    # z0 is averaged as a logarithm over the km: 0.01 m and 0.1 m give 0.0316 m
     segments = [_segment(i / 10, roughness_z0=0.01 if i < 5 else 0.1) for i in range(20)]
     route = route_from_segments(segments, rules)
     assert route.points[0].z0_m == pytest.approx(10**-1.5)

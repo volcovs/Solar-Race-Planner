@@ -1,4 +1,4 @@
-// GET /layers/{name} (BE-10): a raster layer to draw under the route.
+// GET /layers/{name}: a raster layer to draw under the route.
 
 export type LayerName = "landcover" | "z0";
 

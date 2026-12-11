@@ -61,7 +61,7 @@ def main() -> None:
     delta_elev_m = df["elevation_m"].diff().fillna(0.0)
     df["grade_pct"] = (delta_elev_m / segment_len_m) * 100.0
 
-    # Sanity check required by DAT-04: print total climb and descent
+    # Sanity check: print total climb and descent
     diffs = df["elevation_m"].diff().dropna()
     total_climb = diffs[diffs > 0].sum()
     total_descent = -diffs[diffs < 0].sum()

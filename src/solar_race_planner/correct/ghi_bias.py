@@ -1,10 +1,10 @@
-"""Learned correction of the forecast's daily GHI (AI-02, Model Output Statistics).
+"""Learned correction of the forecast's daily GHI (Model Output Statistics).
 
 A small LightGBM model learns measured − forecast daily solar exposure at the BoM stations from
 the forecast's own daily total, lead time, weather model, daylight cloud cover and noon sun
 elevation. BoM gives daily totals only, so there is no hour-of-day feature.
 
-Days are split, never rows: the locked days (QA-07) and `BUFFER_DAYS` either side of them are
+Days are split, never rows: the locked days and `BUFFER_DAYS` either side of them are
 never trained or tuned on; the rest are scored by cross-validation over contiguous blocks of
 days. The locked days are scored only with `--open-locked`.
 
@@ -117,7 +117,7 @@ def training_table(
     forecast: pd.DataFrame, solar: pd.DataFrame, stations: pd.DataFrame, tz: str
 ) -> pd.DataFrame:
     """One row per (station, local day, model, lead) with a station value: features, target and
-    the persistence and clear-sky baselines (AI-01) for the same day."""
+    the persistence and clear-sky baselines for the same day."""
     daily = daily_forecast(forecast, tz)
     measured = solar.assign(date=pd.to_datetime(solar.date))[["station_id", "date", "exposure_mj_m2"]]
     measured = measured.rename(columns={"exposure_mj_m2": "measured_mj_m2"})
@@ -197,7 +197,7 @@ def by_forecast_sky(table: pd.DataFrame) -> pd.DataFrame:
 
 
 def print_scores(title: str, table: pd.DataFrame) -> None:
-    """The correction against the raw forecast on every row, then with the AI-01 baselines on the
+    """The correction against the raw forecast on every row, then with the baselines on the
     rows where persistence has a prior day (so a missing day does not shrink the first table)."""
     common = {"baseline": "forecast_mj_m2", "observed": "measured_mj_m2", "lead": "lead_days"}
     baselines = ["corrected_mj_m2", "persistence_mj_m2", "clear_sky_mj_m2"]
@@ -229,7 +229,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--model-dir", type=Path, default=Path("data/models"))
     parser.add_argument("--eval-dir", type=Path, default=Path("data/evaluation"))
     parser.add_argument(
-        "--open-locked", action="store_true", help="score the locked days (QA-07: once, week 5)"
+        "--open-locked", action="store_true", help="score the locked days (once, for the final test)"
     )
     args = parser.parse_args(argv)
 

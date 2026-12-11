@@ -1,4 +1,4 @@
-"""Historical forecasts for the reference race (WX-05): what the forecast said at the time.
+"""Historical forecasts for the reference race: what the forecast said at the time.
 
 A fair back-test must plan with the forecast as it was available before each race day, not with the
 weather that happened. Open-Meteo keeps two archives; each gives one folder, so the two are never
@@ -20,7 +20,7 @@ their own time therefore never see a forecast before it was published. Say the l
 back-test report.
 
 Both cover the reference race window (`reference_race` in the race config) at the forecast points
-(`data/route/forecast_points.parquet`, WX-02), in the live forecast's columns
+(`data/route/forecast_points.parquet`), in the live forecast's columns
 (`data/forecasts/forecast.parquet`) plus each point's route `km`, which back-tests match the car's
 position on. The archives do not change, so responses are cached for good.
 
@@ -90,7 +90,7 @@ class Point:
 
 
 def load_points(path: Path) -> list[Point]:
-    """The forecast points (WX-02): `point_id`, `km`, `lat`, `lon`."""
+    """The forecast points: `point_id`, `km`, `lat`, `lon`."""
     points = pd.read_parquet(path, columns=["point_id", "km", "lat", "lon"])
     return [Point(str(p.point_id), float(p.km), float(p.lat), float(p.lon)) for p in points.itertuples()]
 

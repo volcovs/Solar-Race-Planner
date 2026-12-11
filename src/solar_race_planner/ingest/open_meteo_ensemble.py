@@ -1,4 +1,4 @@
-"""Pure helpers that reduce Open-Meteo ensemble members to P10/P50/P90 (SCRUM ensemble ticket).
+"""Pure helpers that reduce Open-Meteo ensemble members to P10/P50/P90.
 
 No network and no HTTP client here, so everything can be tested offline. The client method
 ``OpenMeteoClient.fetch_ensemble_quantiles`` (``open_meteo.py``) does the I/O and calls these.

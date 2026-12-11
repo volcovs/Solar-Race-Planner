@@ -327,7 +327,7 @@ def fail_job_if_interrupted(session: Session, job: Job, process_started_at: date
     return job
 
 
-# Read views for the web app (SCRUM-39): cheap "has this changed?" checks and latest-only queries.
+# Read views for the web app: cheap "has this changed?" checks and latest-only queries.
 
 
 def route_version(session: Session) -> tuple:

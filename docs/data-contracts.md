@@ -47,7 +47,7 @@ Interactive docs are at `http://localhost:8000/docs`. The request and response s
 ## `data/route/route.parquet` (v1)
 
 The race route as one line, built from OpenStreetMap by
-`python -m solar_race_planner.ingest.route` (DAT-01). GeoParquet, EPSG:4326, one row.
+`python -m solar_race_planner.ingest.route`. GeoParquet, EPSG:4326, one row.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -64,7 +64,7 @@ or pass `--refresh` to download again.
 ## `data/route/segments.parquet` (v4)
 
 The route cut every 100 m from the start line, built from `route.parquet` by
-`python -m solar_race_planner.ingest.segments` (DAT-02). Parquet, one row per segment in
+`python -m solar_race_planner.ingest.segments`. Parquet, one row per segment in
 driving order (~30,000 rows). Distances are geodesic (WGS84), like `length_km`: segments are
 contiguous, and the last `km_end` is the route's `length_km`.
 
@@ -75,24 +75,24 @@ contiguous, and the last `km_end` is the route's `length_km`.
 | `km_end` | float64 | km | Where it ends; 0.1 km after `km_start`, except the last segment, which may be shorter |
 | `lat` | float64 | degrees, EPSG:4326 | Midpoint latitude |
 | `lon` | float64 | degrees, EPSG:4326 | Midpoint longitude |
-| `heading_deg` | float64 | degrees, 0–360 | Compass bearing of travel from the segment's start to its end (0 = north, 90 = east); the direction the car drives, which wind angles (MOD-03) use |
-| `control_stop` | bool | | The segment holds a control stop (DAT-03) |
+| `heading_deg` | float64 | degrees, 0–360 | Compass bearing of travel from the segment's start to its end (0 = north, 90 = east); the direction the car drives, which wind angles use |
+| `control_stop` | bool | | The segment holds a control stop |
 | `control_stop_name` | string, null | | That stop's name; null elsewhere |
-| `speed_limit_kmh` | float64 | km/h | Legal limit (DAT-06): the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
+| `speed_limit_kmh` | float64 | km/h | Legal limit: the lowest on any part of the segment. The car's own top speed is applied in the model, not here |
 | `speed_limit_source` | string | | `osm`: an OpenStreetMap `maxspeed` tag. `default`: the road has none, so the region's default from the race config (`speed_limits.regions`): `urban_kmh` in a town (an OSM place, as for `in_town`) or on a residential street, `open_road_kmh` elsewhere. `race_config`: a `speed_limits.overrides` entry (a limit the race rules set) |
 | `in_town` | bool | | A limit at or below the race config's `town.max_kmh`, and inside the outline of a city, town or village in OpenStreetMap; for a place drawn only as a point, within its type's radius (`town.radius_m`) |
 | `town_name` | string, null | | That place's name; null elsewhere |
-| `z0_m` | float64 | m | Log-averaged aerodynamic roughness length over the ±50 m roadside corridor (excluding ±10 m road centreline) from ESA WorldCover 10 m v200 (DAT-05, `python -m solar_race_planner.ingest.roughness`), mapped to `roughness_z0` in `route_segments` |
+| `z0_m` | float64 | m | Log-averaged aerodynamic roughness length over the ±50 m roadside corridor (excluding ±10 m road centreline) from ESA WorldCover 10 m v200 (`python -m solar_race_planner.ingest.roughness`), mapped to `roughness_z0` in `route_segments` |
 | `dominant_class` | int32, null | | Dominant ESA WorldCover v200 class code in the sampled corridor (`10`–`100`), or null where interpolated |
 
 v2 added `control_stop` and `control_stop_name`; v3 added `speed_limit_kmh`, `speed_limit_source`,
-`in_town` and `town_name`; v4 added `z0_m` and `dominant_class` (DAT-05, with provenance sidecar
+`in_town` and `town_name`; v4 added `z0_m` and `dominant_class` (with provenance sidecar
 `data/route/segments_roughness.meta.json`). The command refuses a route line that doesn't
 begin at the race start, since its headings would point backwards.
 
 ## `data/route/control_stops.parquet` (v1)
 
-The race's control stops placed on the route, written with `segments.parquet` (DAT-03). One row
+The race's control stops placed on the route, written with `segments.parquet`. One row
 per stop, in race order. Official km (race notes) and route km (OpenStreetMap) differ by a few km;
 **the model uses `route_km`**. Stop duration, the driving window and the charging windows are in
 the race config (`configs/race.*.yaml`), not here.
@@ -112,7 +112,7 @@ the race config (`configs/race.*.yaml`), not here.
 ## `data/route/forecast_points.parquet` (v1)
 
 Where the weather is sampled along the route, built from `route.parquet`, `segments.parquet` and
-`control_stops.parquet` by `python -m solar_race_planner.ingest.forecast_points` (SCRUM-29). GeoParquet,
+`control_stops.parquet` by `python -m solar_race_planner.ingest.forecast_points`. GeoParquet,
 EPSG:4326, one row per point in route order (~230 rows). Feed the forecast client with
 `RoutePoint(point_id, lat, lon)`; `forecast.parquet` rows join on `point_id`.
 
@@ -141,7 +141,7 @@ EPSG:4326, one row per point in route order (~230 rows). Feed the forecast clien
 ## `data/stations/stations.parquet` (v1)
 
 Bureau of Meteorology (BoM) stations with daily global solar exposure along the route, built by
-`python -m solar_race_planner.ingest.stations` (DAT-10). One row per station, in route order: the
+`python -m solar_race_planner.ingest.stations`. One row per station, in route order: the
 stations pinned in the race config (`stations.ids`), each within `stations.max_off_route_km` of the
 route. Without `ids`, the command suggests at most one per `stations.spacing_km` of route, the one
 nearest the road, whose record covers the reference race window (`reference_race`).
@@ -182,7 +182,7 @@ automated downloads; the command lists the stations still missing). One row per
 
 ## API: `GET /route`, `GET /route/segments`
 
-The map's route (SCRUM-39), served from `route_segments`. GeoJSON (`application/geo+json`),
+The map's route, served from `route_segments`. GeoJSON (`application/geo+json`),
 coordinates `[lon, lat]` in EPSG:4326, rounded to 5 decimals. 404 while the database has no route.
 
 `/route`: a FeatureCollection with an `attribution` and `bin_km` (1). Features, by `properties.kind`:
@@ -201,8 +201,8 @@ otherwise), as Point features with all `route_segments` columns. For detail wher
 
 ## API: `GET /plan` and `GET /forecast`
 
-What the race timeline (FE-03) and the map read; served since SCRUM-39, and what the web app
-calls by default (SCRUM-88). `VITE_API_MOCK=true` answers them in the browser from
+What the race timeline and the map read, and what the web app calls by default.
+`VITE_API_MOCK=true` answers them in the browser from
 `frontend/src/mocks/` instead. The TypeScript types are in `frontend/src/lib/plan.ts`.
 
 Both show the current race: the newest plan whose race started at most 10 days ago (or starts later).
@@ -237,7 +237,7 @@ are ISO 8601 UTC strings.
 | `speed_kmh` | number[] | Target speed |
 | `soc`, `soc_p10`, `soc_p90` | number[] | Planned battery state of charge (0–1) and its P10/P90 band |
 
-`/forecast`: the weather along the route at the planned arrival times (WX-06).
+`/forecast`: the weather along the route at the planned arrival times.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -246,13 +246,13 @@ are ISO 8601 UTC strings.
 | `km`, `time_utc` | number[], string[] | Samples along the route: the plan's own km and planned times |
 | `ghi_w_m2` | number[] | Global horizontal irradiance (P50), W/m² |
 | `headwind_ms` | number[] | Wind along the route, m/s: + against the car, − behind it |
-| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm. The planner (MOD-10) fills only the times the forecast has none for (before its first or after its last) with the clear sky |
+| `clear_sky_share` | number | Share of samples the issue doesn't reach (>50 km or >3 h away), which are clear sky and calm. The planner fills only the times the forecast has none for (before its first or after its last) with the clear sky |
 
-## API: `POST /replan` (draft)
+## API: `POST /replan`
 
-The re-plan screen (FE-06) sends where the car is now; BE-05 answers with a new plan from
+The re-plan screen sends where the car is now; the API answers with a new plan from
 there to the finish, in the `/plan` shape above. Its first stop is the re-plan point (`kind`
-`start`), followed by the stops still ahead. Mocked like the others until BE-05 exists.
+`start`), followed by the stops still ahead.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -267,7 +267,7 @@ Multi-model, multi-point weather forecast sampled along the route from the Open-
 the ensemble P10/P50/P90 next to the deterministic values. Parquet, one row per
 `(point_id, time_utc, model)`. Produced by `OpenMeteoClient.fetch_forecast_with_quantiles`, which returns
 this table as a DataFrame (`fetch_forecast` returns it without the last 13 columns, the ensemble block);
-`forecast_contract.write_forecast` (WX-08) saves it as one file per forecast issue,
+`forecast_contract.write_forecast` saves it as one file per forecast issue,
 `forecast_<issue_time>.parquet`, e.g. `forecast_20250824T000000Z.parquet` (the oldest `issue_time_utc` in
 it). Called `forecast.parquet` elsewhere in this document.
 
@@ -325,10 +325,10 @@ v2 added `model_run_utc` and switched the client from a single `model` string to
 | `ensemble_model` | no | yes | text |
 | `ensemble_issue_time_utc` | no | yes | UTC timestamp |
 | `n_members_ghi`, `n_members_wind` | no | yes | whole numbers, 0–1000 |
-| `ghi_p10`, `ghi_p50`, `ghi_p90` (WX-04) | no | yes | 0–1500 W/m²; p10 ≤ p50 ≤ p90 |
-| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` (WX-04) | no | yes | 0–100 m/s; p10 ≤ p50 ≤ p90 |
-| `headwind_p10`, `headwind_p50`, `headwind_p90` (WX-04) | no | yes | −100–100 m/s; p10 ≤ p50 ≤ p90 |
-| `km` (historical files, WX-05) | no | no | 0–10,000 km |
+| `ghi_p10`, `ghi_p50`, `ghi_p90` | no | yes | 0–1500 W/m²; p10 ≤ p50 ≤ p90 |
+| `wind_speed_p10`, `wind_speed_p50`, `wind_speed_p90` | no | yes | 0–100 m/s; p10 ≤ p50 ≤ p90 |
+| `headwind_p10`, `headwind_p50`, `headwind_p90` | no | yes | −100–100 m/s; p10 ≤ p50 ≤ p90 |
+| `km` (historical files) | no | no | 0–10,000 km |
 
 Any other column is an error (a typo or an unannounced change). No two rows may share
 `(point_id, time_utc, model)`, and a file must have rows.
@@ -386,7 +386,7 @@ table joined to the deterministic one. It keeps `request_url` and the ensemble's
 **Notes:**
 - **Method:** linear interpolation (`numpy.nanquantile`) over the members of one ensemble at one step.
   Quantiles are NaN where fewer than `min_members` (default 10) members have a value. Quantiles of
-  different ensembles are **not** combined; MOD-08 picks an ensemble (or a combination rule).
+  different ensembles are **not** combined; the risk check picks an ensemble (or a combination rule).
 - **Headwind** is computed per member (`speed × cos(wind_from_direction − heading)`) and then reduced,
   so it cannot be rebuilt from the speed quantiles. `heading` is the circular mean of the segments'
   `heading_deg` a point serves (`point_headings`, from `forecast_points.parquet` and `segments.parquet`);
@@ -395,7 +395,7 @@ table joined to the deterministic one. It keeps `request_url` and the ensemble's
 - **Variables:** only `shortwave_radiation` (GHI), `wind_speed_10m` and `wind_direction_10m` are
   requested. Checked on a real run (5 route points, 2 days): both `ecmwf_ifs025_ensemble` (51 members)
   and `ncep_gefs_seamless` (31) return all three for every member, with no gaps. **Not requested, so
-  not verified:** DNI and DHI (the ticket warns ensembles may lack some irradiance variables), gusts,
+  not verified:** DNI and DHI (ensembles may lack some irradiance variables), gusts,
   temperature and cloud cover; `dwd_icon_seamless_eps` has not been run yet.
 - **Missing data:** variables or ensembles an API response lacks are NaN, never `0`, and emit a
   `UserWarning`.
@@ -413,7 +413,7 @@ table joined to the deterministic one. It keeps `request_url` and the ensemble's
 ## Weather per segment at arrival time (v1)
 
 Not a file: what `SegmentWeather(forecast, points, segments, model=None).interpolate(segment_ids,
-arrival_times)` returns (`solar_race_planner.ingest.interpolate`, WX-06), for the energy model and the
+arrival_times)` returns (`solar_race_planner.ingest.interpolate`), for the energy model and the
 optimiser. Build `SegmentWeather` once from a forecast table (live `forecast.parquet` or the historical
 files), `forecast_points.parquet` and `segments.parquet`; each call is a few NumPy operations
 (~10 ms for the whole route). One row per `(segment_id, arrival time)` given, in that order.
@@ -438,10 +438,10 @@ files), `forecast_points.parquet` and `segments.parquet`; each call is a few Num
 ## Speed plan (v1)
 
 Not a file: what `optimise(car, segments, weather, rules, start_utc, start_soc)` returns
-(`solar_race_planner.model.optimiser`, MOD-06), for the plan API (`GET /plan`, `POST /replan`). It is
+(`solar_race_planner.model.optimiser`), for the plan API (`GET /plan`, `POST /replan`). It is
 the fastest plan from the first segment given to the finish with the SoC never below the car's
 `battery.min_soc`; `segments` from where the car is (re-plan) or from the start, `weather` a
-`SegmentWeather` (WX-06), `rules` the race rules (MOD-05) on the same km. Raises `ValueError` when no
+`SegmentWeather`, `rules` the race rules on the same km. Raises `ValueError` when no
 speed keeps the SoC above the floor.
 
 `Plan.segments`: one row per segment, in driving order.
@@ -465,15 +465,15 @@ Also `start_utc`, `finish_utc`, `total_time`, `final_soc` and `min_soc` (the low
   middle segment, at the middle of the time on it, from a 10-minute grid; when the window closes the
   car finishes its 100 m segment and stops, and those seconds cost the rules' penalty.
 - **Planning again with another floor:** `optimiser(...)` takes the same inputs and returns
-  `floor -> Plan`. The route, rules and weather are laid out once (most of the time), so MOD-07's loop,
+  `floor -> Plan`. The route, rules and weather are laid out once (most of the time), so the forecast loop,
   which plans again with a margin, only searches again.
 
 ## Plan check and forecast loop (v1)
 
 Not a file: what `plan_until_consistent(car, segments, weather, rules, start_utc, start_soc)` returns
-(`solar_race_planner.model.forecast_loop`, MOD-07), a `LoopResult`: the last `plan` (a speed plan,
+(`solar_race_planner.model.forecast_loop`), a `LoopResult`: the last `plan` (a speed plan,
 above), its `check`, the `log` and `settled`. It plans, re-interpolates the forecast at every
-segment's own planned time (WX-06) and drives the plan's speeds and stops again segment by segment
+segment's own planned time and drives the plan's speeds and stops again segment by segment
 (`check_plan`); when that takes the SoC below the floor, it plans again keeping the difference as a
 margin above the floor, at most 4 times. `settled` is false when no plan passed (after 4, or when a
 plan with the margin is impossible); its check then says where the SoC goes below the floor. Raises
@@ -488,7 +488,7 @@ plan with the margin is impossible); its check then says where the SoC goes belo
 | `ghi_w_m2` | float64 | W/m² | Forecast GHI on the segment at the middle of the time on it: what `GET /forecast` shows |
 | `headwind_ms` | float64 | m/s | Wind along the route at car height then: + against the car |
 | `soc` | float64 | 0–1 | SoC at the segment's end in the check; can go below the floor, or below 0 (the energy missing) |
-| `array_w` | float64 | W | Mean power from the array while driving the segment (MOD-10: `GET /plan`'s solar curve) |
+| `array_w` | float64 | W | Mean power from the array while driving the segment (`GET /plan`'s solar curve) |
 | `motor_w` | float64 | W | Mean power the drivetrain takes from the battery bus while driving it (− where regen gives some back) |
 
 `log`: one row per iteration, for the back-test to show the convergence: `iteration`,
@@ -506,12 +506,12 @@ in the check).
 ## Risk check: plan on P50, protect P10 (v1)
 
 Not a file: what `check_risk(car, segments, weather, rules, plan, start_soc, weather_p10=..., weather_p90=...)`
-returns (`solar_race_planner.model.risk`, MOD-08), a `RiskResult`. It drives the plan's speeds and stops
-with MOD-07's `check_plan` on three days: the forecast's (`weather`, the median), a pessimistic one and
+returns (`solar_race_planner.model.risk`), a `RiskResult`. It drives the plan's speeds and stops
+with the forecast loop's `check_plan` on three days: the forecast's (`weather`, the median), a pessimistic one and
 an optimistic one. About 1 s on the demo route.
 
-`quantile_forecast(forecast, headings, side)` makes those days from `forecast.parquet` v3 (WX-04), in
-the forecast's own columns, to give to `SegmentWeather` (WX-06) like the forecast itself (so the GHI
+`quantile_forecast(forecast, headings, side)` makes those days from `forecast.parquet` v3, in
+the forecast's own columns, to give to `SegmentWeather` like the forecast itself (so the GHI
 quantile is read as an hourly mean too):
 
 | | `side="p10"` (pessimistic) | `side="p90"` (optimistic) |
@@ -531,7 +531,7 @@ ensemble values at all, or a point has no heading.
 | Column | Type | Unit | Meaning |
 |---|---|---|---|
 | `segment_id`, `km_end` | as in the plan | | |
-| `soc` | float64 | 0–1 | SoC at the segment's end on the forecast's day (MOD-07's check) |
+| `soc` | float64 | 0–1 | SoC at the segment's end on the forecast's day (the forecast loop's check) |
 | `soc_p10` | float64 | 0–1 | The same on the pessimistic day; below 0 the battery would be flat (the energy missing) |
 | `soc_p90` | float64 | 0–1 | The same on the optimistic day |
 
@@ -545,27 +545,27 @@ ensemble values at all, or a point has no heading.
 - **Never better than the plan:** each quantile is capped at the forecast, so the pessimistic day has
   no more sun and no less headwind than the forecast's, and the band holds the planned SoC.
 - **The optional re-plan:** a plan that is safe under P10 is planned on the pessimistic day itself,
-  `plan_until_consistent(car, segments, weather_p10, ...)` (MOD-07). A higher floor on the P50 plan
+  `plan_until_consistent(car, segments, weather_p10, ...)`. A higher floor on the P50 plan
   does not get there on a whole race: the shortfall adds up day after day (on the demo route, 8 % less
   sun and 1 m/s more headwind come to more than the whole battery), and a plan that survives the P10 day
   is one the optimiser could pick on that day, so the one it picks there is at least as fast.
 
 ## Planner: from the database to a plan (v1)
 
-Not a file: how `plan_race(data, inputs)` (`solar_race_planner.model.planner`, MOD-10) makes what
+Not a file: how `plan_race(data, inputs)` (`solar_race_planner.model.planner`) makes what
 `POST /plan/run`, `POST /replan` and `POST /scenarios` answer (`provenance.model_name`
 `dp_forecast_loop_v1`). `model/plan_bridge.py` turns the stored data into the MOD modules' inputs:
 
 | MOD input | From |
 |---|---|
 | `segments` | `route_segments`: the route's km points from where the car is (`start_km`) to the finish, with a cut at each control stop and clock border ahead; each segment has the road of the point it starts after (heading, limit, grade, `z0_m` from `route_segments.roughness_z0`, averaged as logarithms) |
-| `rules` | `race_rules_for`: MOD-05's `RaceRules.from_config` on the race config, with the route's own control stops and end |
-| P50 weather | `weather_forecasts` as a WX-06 forecast table (`forecast_table`: the latest issue per km and time; the step is the most common gap; DNI and DHI only when given wherever there is sun, else the energy model splits the GHI) |
-| P10 and P90 weather | MOD-08's `quantile_forecast` from `ghi_p10` / `ghi_p90`; when no row has a band (all three 0), 80 % and 110 % of the forecast's sun, said in `provenance.notes` |
+| `rules` | `race_rules_for`: `RaceRules.from_config` on the race config, with the route's own control stops and end |
+| P50 weather | `weather_forecasts` as a forecast table for `interpolate` (`forecast_table`: the latest issue per km and time; the step is the most common gap; DNI and DHI only when given wherever there is sun, else the energy model splits the GHI) |
+| P10 and P90 weather | the risk check's `quantile_forecast` from `ghi_p10` / `ghi_p90`; when no row has a band (all three 0), 80 % and 110 % of the forecast's sun, said in `provenance.notes` |
 
-Then: MOD-07's loop on the requested band (`weather`) with the speeds 40–110 km/h every 5, 25 km
-stages and 1 % SoC bins (`PLAN_OPTIONS`); MOD-08's check on the plan's speeds and stops gives `soc`,
-`soc_p10`, `soc_p90` (clipped to 0–1), `safe_under_p10` and `first_unsafe_km`; MOD-07's check on the
+Then: the forecast loop on the requested band (`weather`) with the speeds 40–110 km/h every 5, 25 km
+stages and 1 % SoC bins (`PLAN_OPTIONS`); the risk check on the plan's speeds and stops gives `soc`,
+`soc_p10`, `soc_p90` (clipped to 0–1), `safe_under_p10` and `first_unsafe_km`; the forecast loop's check on the
 requested band gives `feasible` and the power curves (`array_w`, `motor_w`).
 
 - **Strategies:** `planned` is the loop's plan; `constant` holds its average moving speed (`cruise_kmh`)
@@ -589,9 +589,8 @@ requested band gives `feasible` and the power curves (`array_w`, `motor_w`).
 ## `data/evaluation/baselines.parquet` (v1)
 
 Baseline array-power forecasts for the reference race, written by
-`python -m solar_race_planner.evaluate.baselines` (AI-01) from `data/reference/telemetry.parquet`
-(DAT-08), `data/route/segments.parquet` and, if present, `data/forecasts/historical/*.parquet`
-(WX-05). One row per issue time (every 30 min on the telemetry clock) and lead time (30, 60, 180,
+`python -m solar_race_planner.evaluate.baselines` from `data/reference/telemetry.parquet`
+`data/route/segments.parquet` and, if present, `data/forecasts/historical/*.parquet`. One row per issue time (every 30 min on the telemetry clock) and lead time (30, 60, 180,
 360 min), kept only where the telemetry has a measurement at the valid time. Each baseline uses only
 what was known at the issue time; the car's position at the valid time comes from the telemetry.
 
@@ -604,11 +603,11 @@ what was known at the issue time; the car's position at the valid time comes fro
 | `observed_w` | float64 | W | Measured array power at the valid time |
 | `include` | bool | | Counts in array-power metrics: driving (≥ 5 km/h) and the sun above the horizon |
 | `persistence_w` | float64 | W | Mean measured array power over the hour before the issue time |
-| `clear_sky_w` | float64 | W | pvlib Ineichen clear-sky GHI at the car's position, through the energy model's array power (MOD-02) at 25 °C |
+| `clear_sky_w` | float64 | W | pvlib Ineichen clear-sky GHI at the car's position, through the energy model's array power at 25 °C |
 | `forecast_w` | float64, null | W | Open-Meteo GHI and temperature from the latest run issued by the issue time, at the nearest forecast point, through the same array power; only when historical forecasts exist; null where no run covers the valid time |
 
-The forecast baseline needs a `km` column in the historical forecast files (each point's route km,
-WX-02) to match points to the car. It scores one weather model at a time (`--model` picks one when the
+The forecast baseline needs a `km` column in the historical forecast files (each point's route km)
+to match points to the car. It scores one weather model at a time (`--model` picks one when the
 files hold several); rows repeated across files count once. Array power uses the `--car` profile,
 which must be the car that produced the telemetry. Metrics (`evaluate/metrics.py`) compare models only on rows
 where every model has a value: the command scores persistence and clear sky on every daylight
@@ -617,7 +616,7 @@ driving row, then all three on the rows the forecast covers.
 ## `data/forecasts/stations/previous_runs.parquet` (v1)
 
 Past forecasts at the BoM stations over the reference window, from the Open-Meteo Previous Runs API,
-built by `python -m solar_race_planner.ingest.previous_runs` (AI-02). One row per
+built by `python -m solar_race_planner.ingest.previous_runs`. One row per
 `(station_id, time_utc, model, lead_days)`; hours a run did not cover are left out. The raw response
 is cached in `data/forecasts/stations/raw/` (pass `--refresh` to download again).
 
@@ -633,7 +632,7 @@ is cached in `data/forecasts/stations/raw/` (pass `--refresh` to download again)
 
 ## `data/models/ghi_bias.txt` and `.json` (v1)
 
-The daily GHI bias correction (AI-02), built by `python -m solar_race_planner.correct.ghi_bias`. The
+The daily GHI bias correction, built by `python -m solar_race_planner.correct.ghi_bias`. The
 `.txt` is a LightGBM model (load with `lightgbm.Booster(model_file=...)`) that predicts
 `correction_mj_m2` = BoM station total − forecast total for a local day, in MJ/m². The `.json` records
 its `features` in order, the weather `models` in category order, `params`, the `locked_days` and
@@ -651,10 +650,10 @@ days only when run with `--open-locked`.
 | `date` | timestamp | local day | The day of the station total (race timezone, `reference_race.timezone`; a day when the clocks change has 23 or 25 hours) |
 | `forecast_mj_m2` | float64 | MJ/m² | Forecast GHI summed over the local day (whole days only) |
 | `cloud_cover_pct` | float64 | % | Mean forecast cloud cover while the forecast sun is up |
-| `clear_sky_mj_m2` | float64 | MJ/m² | pvlib Ineichen clear-sky total at the station (AI-01 clear-sky baseline) |
+| `clear_sky_mj_m2` | float64 | MJ/m² | pvlib Ineichen clear-sky total at the station (the clear-sky baseline) |
 | `noon_elevation_deg` | float64 | degrees | Highest sun elevation that day |
 | `measured_mj_m2` | float64 | MJ/m² | BoM station total |
-| `persistence_mj_m2` | float64, null | MJ/m² | The station's total `lead_days` + 1 days earlier, the last full day before the run (AI-01 persistence baseline) |
+| `persistence_mj_m2` | float64, null | MJ/m² | The station's total `lead_days` + 1 days earlier, the last full day before the run (the persistence baseline) |
 | `correction_mj_m2` | float64 | MJ/m² | `measured_mj_m2` − `forecast_mj_m2`, the target |
 | `split` | string | | `train` or `locked` |
 | `corrected_mj_m2` | float64 | MJ/m² | Forecast plus the predicted correction: out-of-fold (5 contiguous blocks of days, each predicted by a model that saw neither it nor the day either side) for `train`, the final model for `locked` |
@@ -663,7 +662,7 @@ days only when run with `--open-locked`.
 
 ## `data/models/model_weights.json` (v1)
 
-Per-lead weights for the weather models' daily GHI at the BoM stations (AI-04), learned by
+Per-lead weights for the weather models' daily GHI at the BoM stations, learned by
 `python -m solar_race_planner.correct.model_weights` from the same files as the bias model. For each
 lead day the weights are ≥ 0 and sum to 1 (constrained least squares), so they mix the models without
 rescaling them. Keep them only if they beat the best single model on the locked days.
@@ -683,7 +682,7 @@ model name, `measured_mj_m2`, `split`, and the out-of-fold `weighted_mj_m2`, `be
 
 ## `data/models/nowcast.json` (v1)
 
-The live nowcast blend (AI-03), tuned by `python -m solar_race_planner.correct.nowcast`. For a lead
+The live nowcast blend, tuned by `python -m solar_race_planner.correct.nowcast`. For a lead
 time L up to `horizon_minutes`, the forecast irradiance (or array power) becomes
 `forecast × (1 − w) + clearness × clear sky × w` with `w = exp(−L / tau_minutes)`; beyond it, the
 forecast alone. Clearness is the car's measured ÷ modelled clear-sky array power, a rolling median
@@ -712,7 +711,7 @@ leads of 15, 30, 60, 90 and 120 min, plus:
 ## `data/forecasts/live/` and `GET /forecast/status` (v1)
 
 The forecast being served, refreshed after every model run by
-`python -m solar_race_planner.ingest.forecast_refresh` (WX-07; `--loop` to keep going):
+`python -m solar_race_planner.ingest.forecast_refresh` (`--loop` to keep going):
 
 - `forecast_<issue_time>.parquet`: each refresh's forecast, as in `forecast_<issue_time>.parquet` above
   (one model, default `ecmwf_ifs`, with its ensemble's quantile columns), written only once validated.
@@ -730,14 +729,14 @@ rows of the same issue, so it is never duplicated.
 
 `GET /forecast/status` (no plan needed): `{"issue_time_utc": "2025-08-24T00:00:00Z", "age_hours": 5.2}`,
 the newest stored issue and its age now; both `null` before the first forecast. The web app's banner
-(FE-09) can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
+can use it; `GET /forecast` also carries `issue_time_utc`, but only once there is a plan.
 
 ## `data/forecasts/historical/{evening_before,morning_of}/forecast.parquet` (v2)
 
 What the forecast said at the time, for every hour of the reference race window
 (`reference_race` in the race config: BWSC 2025 ± 4 weeks), at the forecast points
-(`data/route/forecast_points.parquet`, WX-02). Built by
-`python -m solar_race_planner.ingest.historical_forecasts` (WX-05) for back-tests. One row per
+(`data/route/forecast_points.parquet`). Built by
+`python -m solar_race_planner.ingest.historical_forecasts` for back-tests. One row per
 `(point_id, time_utc)`, one model (default `best_match`, `--model` to change). **The columns and
 units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
 
@@ -763,11 +762,11 @@ units of `data/forecasts/forecast.parquet` (v2) above, plus `km`**:
 - **Caching:** raw JSON under `data/forecasts/historical/raw/`, kept for good (the archives do not
   change). The window is asked for 14 days and 60 points at a time.
 
-## API: `POST /scenarios` (draft)
+## API: `POST /scenarios`
 
-The what-if page (FE-05) sends up to three scenarios as `{"scenarios": [...]}`; BE-05 answers
+The what-if page sends up to three scenarios as `{"scenarios": [...]}`; the API answers
 `{"plans": [...]}`, one plan per scenario in the same order, each in the `/plan` shape. The page
-lets the user cancel a run (it aborts the request). Mocked like the others until BE-05 exists.
+lets the user cancel a run (it aborts the request).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -779,9 +778,9 @@ lets the user cancel a run (it aborts the request). Mocked like the others until
 
 The body also carries `car`, as for `/replan`.
 
-## API: `POST /assistant` (draft)
+## API: `POST /assistant`
 
-The plan explainer (AI-05): a question in plain language, answered with numbers from the plan's tools
+The plan explainer: a question in plain language, answered with numbers from the plan's tools
 only. Body `{"question": "..."}` (1–500 characters). With `GEMINI_API_KEY` set, Google Gemini answers by
 calling the tools; without it, or when the Gemini API fails, fixed templates answer the demo questions
 (why the plan drives as it does at a km, clouds earlier or later, a plan summary) and decline the rest.
@@ -796,18 +795,18 @@ The tools read the latest stored plan (what `GET /plan` serves) and the forecast
 | `tool_calls` | `{tool, input, result}[]` | Every tool call made, to trace an answer; also logged by the API |
 | `note` | string, null | Why it is offline (no key, the API failed, or a cap on paid calls was reached), or why an answer was withheld |
 
-## The car profile in requests (draft)
+## The car profile in requests
 
 `POST /replan` and `POST /scenarios` carry the user's car as `car`, in the shape of
 `configs/car.reference.yaml` (`name`, `mass_kg`, `cda_m2`, `crr`, `drivetrain_eff`, `max_speed_kmh`,
 `array.{area_m2, efficiency, temp_coeff_per_c}`, `battery.{capacity_wh, min_soc, charge_eff,
-discharge_eff}`; fractions as 0–1). The Car page (FE-08) keeps it in the browser only, so the
+discharge_eff}`; fractions as 0–1). The Car page keeps it in the browser only, so the
 server must plan with it and not store it. The page checks the ranges in `frontend/src/lib/car.ts`;
-MOD-01's validation should use the same ones.
+The model's validation should use the same ones.
 
 ## API: `GET /layers/{name}`
 
-A raster layer the map (FE-11) draws under the route; `name` is `landcover` or `z0` (anything
+A raster layer the map draws under the route; `name` is `landcover` or `z0` (anything
 else is 422; 502 when the tile service can't be reached). It answers:
 
 | Field | Type | Meaning |
@@ -822,8 +821,8 @@ else is 422; 502 when the tile service can't be reached). It answers:
 The tiles are ESA WorldCover 2021 (10 m, CC BY 4.0), rendered on request by Microsoft Planetary
 Computer (no key): the API registers the mosaic, again once an hour, and colours it per class.
 `landcover` uses ESA's class colours; `z0` colours each class by the roughness the planner gives it
-(`WORLDCOVER_CLASSES` in `model/wind.py`, DAT-05), one step per distinct value, so the map and the
-plan agree. Earth Engine or TiTiler tiles (SCRUM-45) can replace the source without changing this
+(`WORLDCOVER_CLASSES` in `model/wind.py`), one step per distinct value, so the map and the
+plan agree. Earth Engine or TiTiler tiles can replace the source without changing this
 shape. With `VITE_API_MOCK=true` the browser asks Planetary Computer itself (`frontend/src/mocks/layers.ts`).
 
 ## API: `POST /api/v1/telemetry` & `GET /api/v1/telemetry/latest`

@@ -1,4 +1,4 @@
-# Arrival-time <-> forecast loop (MOD-07), written before the code.
+# Arrival-time <-> forecast loop, written before the code.
 #
 # The car, road, rules and weather of test_optimiser.py (no losses, flat, no wind), so each expected
 # value can be worked out by hand:
@@ -66,7 +66,7 @@ def test_the_check_gives_the_plans_soc_when_the_weather_is_the_same_everywhere()
 
 
 def test_the_check_gives_the_array_and_drivetrain_power_on_each_segment():
-    # For the plan's power curves (GET /plan, MOD-10). 500 W/m^2 on 4 m^2 at 25 %: 500 W from the
+    # For the plan's power curves (GET /plan). 500 W/m^2 on 4 m^2 at 25 %: 500 W from the
     # array. At 110 km/h the drivetrain takes 18.61 Wh/km x 110 km/h = 2047 W (no losses).
     car, weather, rules = make_car(capacity_wh=10_000.0), SameWeather(ghi_w_m2=500), race_rules(20.0)
     plan = optimise(car, road(20.0), weather, rules, at("08:00"), start_soc=0.5)
@@ -104,7 +104,7 @@ def test_a_parked_car_is_cooled_by_the_whole_wind():
     # Cells that lose 0.4 %/°C, parked 30 min at the control stop in a crosswind. At 1 m the wind is
     # 5 m/s x ln(1/0.03) / ln(10/0.03) = 3.02 m/s, all of it over the array, so the cells are at
     # 15 + 500 / (12.5 + 3.42 x 3.02) = 36.9 °C and give 500 W x (1 - 0.004 x 11.9) = 476 W -> 238 Wh.
-    # The check must count the same as the plan, which takes the whole wind (MOD-06).
+    # The check must count the same as the plan, which takes the whole wind.
     hot = make_car().array.model_copy(update={"temp_coeff_per_c": -0.004})
     car = make_car(capacity_wh=10_000.0).model_copy(update={"array": hot})
     weather, rules = SideWind(ghi_w_m2=500), race_rules(20.0, {"Stop": 10.0})

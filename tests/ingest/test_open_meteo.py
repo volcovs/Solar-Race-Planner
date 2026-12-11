@@ -135,7 +135,7 @@ def test_fetch_forecast_rejects_string_or_empty_models(tmp_path: Path) -> None:
 
 
 def test_fetch_forecast_clips_negative_irradiance_to_zero(tmp_path: Path) -> None:
-    # Models report e.g. -1 W/m² at night; that is no light, and the contract (WX-08) rejects it.
+    # Models report e.g. -1 W/m² at night; that is no light, and the contract rejects it.
     # Other variables keep their sign: -3 °C stays -3.
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/static/meta.json"):
