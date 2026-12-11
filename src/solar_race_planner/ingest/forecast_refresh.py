@@ -44,7 +44,11 @@ from sqlalchemy.orm import Session
 from solar_race_planner.ingest.forecast_contract import validate, write_forecast
 from solar_race_planner.ingest.historical_forecasts import publish_delay
 from solar_race_planner.ingest.open_meteo import OpenMeteoClient, RoutePoint
-from solar_race_planner.ingest.open_meteo_ensemble import point_headings
+from solar_race_planner.ingest.open_meteo_ensemble import (
+    ENSEMBLE_FOR_DETERMINISTIC,
+    attach_quantiles,
+    point_headings,
+)
 from solar_race_planner.storage.models import RouteSegment, WeatherForecast
 
 logger = logging.getLogger(__name__)
@@ -226,16 +230,60 @@ def next_refresh(now: datetime, delay: timedelta) -> datetime:
     return min(s for s in slots if s > now)
 
 
+def ensemble_points(points: pd.DataFrame) -> pd.DataFrame:
+    """The forecast points the ensemble is fetched at: every other regular point, and every named one.
+
+    The ensembles' grid is about 25 km and the points are about 15 km apart, so a point next to a
+    fetched one would get nearly the same members; fetching half of them halves the slowest, heaviest
+    part of a refresh (Open-Meteo weighs an ensemble call at about 25 deterministic ones).
+    """
+    regular = points.kind == "regular"
+    every_other = regular.cumsum() % 2 == 1
+    return points[~regular | every_other]
+
+
+def spread_quantiles(quantiles: pd.DataFrame, points: pd.DataFrame, fetched: pd.DataFrame) -> pd.DataFrame:
+    """Every point gets the ensemble quantiles of the fetched point nearest to it along the route."""
+    if quantiles.empty:
+        return quantiles
+    km = fetched.km.to_numpy(dtype=float)
+    nearest = np.abs(points.km.to_numpy(dtype=float)[:, None] - km[None, :]).argmin(axis=1)
+    source = pd.DataFrame(
+        {
+            "point_id": points.point_id.astype(str).to_numpy(),
+            "source": fetched.point_id.astype(str).to_numpy()[nearest],
+        }
+    )
+    spread = source.merge(quantiles.rename(columns={"point_id": "source"}), on="source", how="inner")
+    return spread.drop(columns="source")[quantiles.columns]
+
+
 def live_fetch(points: pd.DataFrame, segments: pd.DataFrame, model: str, forecast_days: int, cache: Path):
-    """The fetch a refresh uses: the model with its ensemble bands, at every forecast point."""
-    route_points = [RoutePoint(str(p.point_id), float(p.lat), float(p.lon)) for p in points.itertuples()]
+    """The fetch a refresh uses: the model at every forecast point, with the bands of its own ensemble
+    (fetched at `ensemble_points` and spread to the rest)."""
+
+    def as_route(frame: pd.DataFrame) -> list[RoutePoint]:
+        return [RoutePoint(str(p.point_id), float(p.lat), float(p.lon)) for p in frame.itertuples()]
+
     headings = point_headings(points, segments)
+    fetched = ensemble_points(points)
+    ensemble = ENSEMBLE_FOR_DETERMINISTIC.get(model)
 
     def fetch() -> pd.DataFrame:
         with OpenMeteoClient(cache_dir=cache) as client:
-            return client.fetch_forecast_with_quantiles(
-                route_points, headings=headings, models=[model], forecast_days=forecast_days, use_cache=False
+            forecast = client.fetch_forecast(
+                as_route(points), models=[model], forecast_days=forecast_days, use_cache=False
             )
+            if ensemble is None:  # no ensemble for this model: the band columns stay NaN
+                return attach_quantiles(forecast, pd.DataFrame())
+            quantiles = client.fetch_ensemble_quantiles(
+                as_route(fetched),
+                models=[ensemble],
+                headings=headings,
+                forecast_days=forecast_days,
+                use_cache=False,
+            )
+        return attach_quantiles(forecast, spread_quantiles(quantiles, points, fetched))
 
     return fetch
 

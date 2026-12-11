@@ -75,7 +75,7 @@ python -m solar_race_planner.ingest.forecast_refresh   # route (first time), liv
 ```
 
 Plans need a route and a forecast in the database. The refresh loads `data/route/segments.parquet`
-when the database has no route, fetches the forecast (about 10 minutes) into `weather_forecasts`
+when the database has no route, fetches the forecast (about 3 minutes) into `weather_forecasts`
 and plans the race from the start line (at `SRP_RACE_START`, else the next 08:00 race morning).
 Until a plan exists, the pages say "No plan in the database yet."
 
