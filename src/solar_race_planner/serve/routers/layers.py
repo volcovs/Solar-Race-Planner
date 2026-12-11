@@ -138,6 +138,7 @@ def get_layer(name: LayerName) -> MapLayerOut:
         collection="esa-worldcover",
         assets="map",
         nodata="0",
+        format="png",  # the default is JPEG, which smears the class colours at their edges
         colormap=json.dumps(colormap, separators=(",", ":")),
     )
     return MapLayerOut(

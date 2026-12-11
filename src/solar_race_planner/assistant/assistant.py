@@ -274,6 +274,13 @@ def _signed(value: float, more: str, less: str, unit: str = "") -> str:
     return f"{abs(value):g}{unit} {more if value >= 0 else less}"
 
 
+def _wind(headwind_ms: float) -> str:
+    """A headwind component in words: negative is a tailwind."""
+    if headwind_ms == 0:
+        return "calm"
+    return f"a {abs(headwind_ms):g} m/s {'headwind' if headwind_ms > 0 else 'tailwind'}"
+
+
 def _why_at_km(c: dict[str, Any]) -> str:
     diff, average = c["speed_vs_average_kmh"], c["race_average_speed_kmh"]
     parts = [
@@ -289,8 +296,8 @@ def _why_at_km(c: dict[str, Any]) -> str:
         )
         if "headwind_ms" in c:
             parts.append(
-                f"The headwind is {c['headwind_ms']} m/s "
-                f"(route average {c['route_average_headwind_ms']} m/s)."
+                f"The wind there is {_wind(c['headwind_ms'])} "
+                f"(along the route on average: {_wind(c['route_average_headwind_ms'])})."
             )
         if "sunlight_w_m2" in c:
             share = c["sunlight_share_of_clear_sky_pct"]

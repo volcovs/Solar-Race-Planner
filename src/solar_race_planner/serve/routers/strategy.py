@@ -66,6 +66,10 @@ def run_plan(
     ),
 )
 def replan(request: ReplanRequest, db: Session = Depends(get_db)) -> dict:
+    latest = access.get_latest_plan(db)  # its start is the race's: days are numbered from it
+    race_start = latest.start_time if latest else None
+    if race_start is not None and race_start.tzinfo is None:  # SQLite drops the zone; stored times are UTC
+        race_start = race_start.replace(tzinfo=UTC)
     try:
         inputs = PlanInputs(
             start_km=request.km,
@@ -73,6 +77,7 @@ def replan(request: ReplanRequest, db: Session = Depends(get_db)) -> dict:
             start_soc=request.soc,
             car=resolve_car(request.car),
             weather=request.weather,
+            race_start=race_start,
         )
         data = load_planning_data(db, inputs.start_time)
         return plan_race(data, inputs).to_response()

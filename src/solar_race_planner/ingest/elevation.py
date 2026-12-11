@@ -11,7 +11,7 @@ from solar_race_planner.ingest.gee import init_gee_from_key
 
 INPUT_SEGMENTS = Path("data/route/segments.parquet")
 OUTPUT_SEGMENTS = Path("data/route/segments.parquet")
-META_PATH = Path("data/route/segments.parquet")
+META_PATH = Path("data/route/segments_elevation.meta.json")
 DATASET_ID = "COPERNICUS/DEM/GLO30"
 
 

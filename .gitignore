@@ -2,6 +2,7 @@
 .env
 *.key
 *service-account*.json
+secrets/
 
 # Data: built by the ingest scripts, not committed, except the route the deployed services load
 # (data/route/README.md; the Dockerfile copies it into the image)

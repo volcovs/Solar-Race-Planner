@@ -83,6 +83,9 @@ class PlanInputs:
     weather_shift_h: float = 0.0  # clouds this many hours later (+) or earlier (-) than forecast
     cda_factor: float = 1.0
     strategy: Literal["planned", "constant"] = "planned"
+    # When the race set off, if earlier than start_time (a re-plan from the road): race days are
+    # numbered from its local date. None: from this plan's own start.
+    race_start: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -544,7 +547,7 @@ def plan_race(data: PlanningData, inputs: PlanInputs) -> PlanResult:
     return PlanResult(
         inputs=inputs,
         stops=stops,
-        days=race_days(plan, inputs.start_km),
+        days=race_days(plan, inputs.start_km, race_start=inputs.race_start),
         km=series["km"],
         time_utc=series["time_utc"],
         speed_kmh=series["speed_kmh"],
