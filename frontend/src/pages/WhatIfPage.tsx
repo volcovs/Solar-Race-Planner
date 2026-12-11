@@ -1,5 +1,6 @@
 import { LoaderCircle, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { PageContainer } from "../components/PageContainer";
 import { PageHeader } from "../components/PageHeader";
 import { ScenarioControls } from "../components/whatif/ScenarioControls";
@@ -21,8 +22,14 @@ type Run =
 
 /** Up to three what-if scenarios side by side; B and C are compared with A. */
 export function WhatIfPage() {
-  // Start with the question people ask first: is varying the speed worth it over cruising?
-  const [scenarios, setScenarios] = useState<Scenario[]>([AS_PLANNED, { ...AS_PLANNED, strategy: "constant" }]);
+  // ?weather=p10 (the Overview's "Plan for a cloudy day"): the plan against one made for the
+  // pessimistic forecast, run straight away. Otherwise the question people ask first: is varying the
+  // speed worth it over cruising?
+  const [params] = useSearchParams();
+  const cloudy = params.get("weather") === "p10";
+  const [scenarios, setScenarios] = useState<Scenario[]>(() =>
+    cloudy ? [AS_PLANNED, { ...AS_PLANNED, weather: "p10" }] : [AS_PLANNED, { ...AS_PLANNED, strategy: "constant" }],
+  );
   const [run, setRun] = useState<Run>({ status: "idle" });
   const online = useOnline();
   const abort = useRef<AbortController>();
@@ -39,6 +46,11 @@ export function WhatIfPage() {
       setRun(cancelled ? { status: "idle" } : { status: "error", message: (error as Error).message });
     }
   };
+
+  useEffect(() => {
+    if (cloudy) void start();
+    // Once, on arrival from the link; later changes are run with the button.
+  }, []);
 
   // Adding or removing a scenario reorders the columns, so earlier results no longer line up.
   const edit = (next: Scenario[], keepResults: boolean) => {

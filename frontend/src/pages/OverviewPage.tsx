@@ -80,6 +80,14 @@ function Overview({ plan, route, moment }: { plan: PlanResponse; route?: RouteDa
           value={pct(lowestP10)}
           note={safe ? "Stays above the minimum" : "Drops below the minimum"}
           risk={!safe}
+          action={
+            !safe && (
+              <Link to="/what-if?weather=p10" className="mt-2 inline-flex items-center gap-1 text-sm font-medium underline-offset-2 hover:underline">
+                Plan for a cloudy day
+                <ArrowRight className="size-4" aria-hidden />
+              </Link>
+            )
+          }
         />
       </dl>
 
@@ -165,12 +173,25 @@ function Big({ value, note }: { value: ReactNode; note: string }) {
   );
 }
 
-function Tile({ label, value, note, risk = false }: { label: string; value: ReactNode; note: string; risk?: boolean }) {
+function Tile({
+  label,
+  value,
+  note,
+  risk = false,
+  action,
+}: {
+  label: string;
+  value: ReactNode;
+  note: string;
+  risk?: boolean;
+  action?: ReactNode;
+}) {
   return (
     <div className="rounded-card border border-line bg-surface p-4 md:p-5">
       <dt className="text-sm text-ink-muted">{label}</dt>
       <dd className={`font-display text-3xl font-semibold tabular-nums md:text-4xl ${risk ? "text-risk" : ""}`}>{value}</dd>
       <dd className={`text-sm ${risk ? "text-risk" : "text-ink-muted"}`}>{note}</dd>
+      {action && <dd>{action}</dd>}
     </div>
   );
 }

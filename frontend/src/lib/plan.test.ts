@@ -3,6 +3,7 @@ import {
   compareStops,
   dayAt,
   daySummaries,
+  emptyBattery,
   lowestSocFrom,
   plannedAt,
   raceClock,
@@ -139,5 +140,15 @@ describe("stages, day summaries and the race clock", () => {
   it("writes the time zone out and shows clock times in it", () => {
     expect(zoneLabel(plan)).toBe("Australia/Darwin (UTC+9:30)");
     expect(raceClock(plan).format(new Date("2025-08-23T23:00:00Z"))).toBe("08:30");
+  });
+});
+
+describe("emptyBattery", () => {
+  const plan = (soc: number[]) => ({ km: [0, 100, 200, 300, 400], soc }) as PlanResponse;
+  it("says where the battery is first empty, and for how many km in all", () => {
+    expect(emptyBattery(plan([1, 0, 0, 0.2, 0]))).toEqual({ fromKm: 100, km: 200 });
+  });
+  it("is null when it never is", () => {
+    expect(emptyBattery(plan([1, 0.5, 0.1, 0.12, 0.1]))).toBeNull();
   });
 });

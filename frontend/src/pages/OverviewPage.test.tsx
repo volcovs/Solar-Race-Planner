@@ -40,6 +40,10 @@ describe("OverviewPage", () => {
       "href",
       "/plan",
     );
+    // Where the pessimistic case drops below the minimum, a way to plan for it
+    const cloudy = screen.queryByRole("link", { name: "Plan for a cloudy day" });
+    if (screen.queryByText("Drops below the minimum")) expect(cloudy).toHaveAttribute("href", "/what-if?weather=p10");
+    else expect(cloudy).not.toBeInTheDocument();
   });
 
   it("before the race, says when it starts", async () => {

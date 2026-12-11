@@ -144,6 +144,21 @@ export function stages(plan: PlanResponse): Stage[] {
   });
 }
 
+/** Where the plan's battery is empty (the planner holds it at 0%: the car would have stopped), and
+ * for how many km in all; null when it never is. */
+export function emptyBattery(plan: PlanResponse): { fromKm: number; km: number } | null {
+  let fromKm: number | null = null;
+  let km = 0;
+  for (let i = 0; i < plan.soc.length; i++) {
+    if (plan.soc[i] > EMPTY) continue;
+    fromKm ??= plan.km[i];
+    if (i + 1 < plan.km.length) km += plan.km[i + 1] - plan.km[i];
+  }
+  return fromKm === null ? null : { fromKm, km };
+}
+
+const EMPTY = 0.0005; // below 0.05 %: empty
+
 /** Average driving speed between two km: distance over the planned time on the move. */
 export function averageSpeed(plan: PlanResponse, fromKm = plan.km[0], toKm = plan.km[plan.km.length - 1]): number {
   let km = 0;
