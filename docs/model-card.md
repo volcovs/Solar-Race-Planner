@@ -2,7 +2,7 @@
 
 What each learned model predicts, what it was trained on, how wrong it is, where it fails and how
 to switch it off. Numbers come from the files in `data/evaluation/` and `data/models/` written by
-each model's command (see the README).
+each model's command (see [development.md](development.md#train-and-score-the-models-optional)).
 
 | Model | Ticket | Predicts | Helps? (cross-validated) | Locked days | Used by the planner |
 |---|---|---|---|---|---|
