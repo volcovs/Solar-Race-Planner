@@ -40,6 +40,15 @@ The entire stack can also run completely offline on a laptop via `docker compose
 
 ---
 
+## Memory
+
+Give the `api` service and the forecast job **1 GB** of memory. The API idles at about 190 MB
+(pandas, numpy), the map page's requests add about 80 MB, and each plan it makes (re-plan, what-if,
+the chat panel's what-ifs) peaks about 200 MB higher: three what-if scenarios reach about 550 MB.
+With less, Northflank kills the container (`OOMKilled`) on those pages.
+
+---
+
 ## 3. GitHub Actions CI/CD (`.github/workflows/deploy.yml`)
 
 When changes are merged into `main`:
